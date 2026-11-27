@@ -11,7 +11,11 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { addDoc, collection, doc, getDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '../../services/firebase';
 import { uploadPhoto } from '../../services/cloudinary';
-import { triggerAutoMatchForReport } from '../../services/aiService';
+import {
+  assessReportRisk,
+  triggerAutoMatchForReport,
+  validateReportEvidence,
+} from '../../services/aiService';
 import Colors from '../../constants/colors';
 import {
   CEBU_CITY_BARANGAYS,
@@ -243,13 +247,16 @@ function ReportForm({ typeParam, missingIdParam }) {
   async function handleSubmit() {
     const finalLocation =
       location.trim() || (barangay ? `Brgy. ${barangay}, Cebu City` : '');
-    if (!finalLocation || (!isSighting && !name.trim())) {
-      Alert.alert(
-        'Missing Required Fields',
-        isSighting
-          ? 'Please select the Barangay or location where the person was sighted.'
-          : 'Please provide the missing person’s full name and last known location/barangay.'
-      );
+    const check = validateReportEvidence({
+      isSighting,
+      name,
+      location: finalLocation,
+      barangay,
+      photo,
+      description,
+    });
+    if (!check.valid) {
+      Alert.alert(check.errorTitle, check.errorMessage);
       return;
     }
 
@@ -289,6 +296,15 @@ function ReportForm({ typeParam, missingIdParam }) {
         });
       const resolvedCoords = finalCoords || getBarangayCoords(resolvedBrgy);
 
+      const risk = assessReportRisk({
+        type: isSighting ? 'sighting' : 'missing',
+        photoUrl,
+        description: description.trim(),
+        reportedByUid: auth.currentUser?.uid || null,
+        latitude: resolvedCoords.latitude,
+        longitude: resolvedCoords.longitude,
+      });
+
       const payload = {
         type: isSighting ? 'sighting' : 'missing',
         name: name.trim() || 'Unidentified Person',
@@ -307,7 +323,10 @@ function ReportForm({ typeParam, missingIdParam }) {
         photoUrl,
         reportedByUid: auth.currentUser?.uid || null,
         reportedByName: auth.currentUser?.displayName || 'Citizen Reporter',
-        status: 'submitted',
+        status: risk.riskLevel === 'high' ? 'pending_verification' : 'submitted',
+        riskLevel: risk.riskLevel,
+        verificationRequired: risk.verificationRequired,
+        riskFlags: risk.riskFlags,
         flagged: false,
         createdAt: serverTimestamp(),
       };
@@ -320,20 +339,34 @@ function ReportForm({ typeParam, missingIdParam }) {
       });
 
       if (createdMatches.length > 0) {
-        Alert.alert(
-          '🤖 Potential 80/20 AI Match Detected!',
-          `Your ${isSighting ? 'sighting' : 'missing person'} report matched an active Cebu City record (${createdMatches[0].overallConfidence.toFixed(1)}% confidence).`,
-          [
-            {
-              text: 'View AI Match Alert',
-              onPress: () => router.replace(`/match-alert?id=${createdMatches[0].id}`),
-            },
-            {
-              text: 'View Case Status',
-              onPress: () => router.replace(`/case-status?id=${docRef.id}`),
-            },
-          ]
-        );
+        const topMatch = createdMatches[0];
+        if (topMatch.matchMode === 'text_only_unverified') {
+          Alert.alert(
+            '📋 Report Logged for Desk Verification',
+            'Your sighting report has been saved. Because no photo was attached, Barangay/CCPO officials must verify this report before any match alert is issued.',
+            [
+              {
+                text: 'View Case Status',
+                onPress: () => router.replace(`/case-status?id=${docRef.id}`),
+              },
+            ]
+          );
+        } else {
+          Alert.alert(
+            '🤖 Potential 80/20 AI Match Detected!',
+            `Your ${isSighting ? 'sighting' : 'missing person'} report matched an active Cebu City record (${topMatch.overallConfidence.toFixed(1)}% confidence).`,
+            [
+              {
+                text: 'View AI Match Alert',
+                onPress: () => router.replace(`/match-alert?id=${topMatch.id}`),
+              },
+              {
+                text: 'View Case Status',
+                onPress: () => router.replace(`/case-status?id=${docRef.id}`),
+              },
+            ]
+          );
+        }
       } else {
         router.replace(`/case-status?id=${docRef.id}`);
       }

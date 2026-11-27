@@ -117,10 +117,16 @@ export default function MatchAlertScreen() {
     [activeMissing, activeSighting, match?.facialScore]
   );
 
-  const facialScore = match?.facialScore ?? computed.facialScore;
+  const isTextOnly =
+    match?.matchMode === 'text_only_unverified' ||
+    computed.matchMode === 'text_only_unverified' ||
+    !activeMissing?.photoUrl ||
+    !activeSighting?.photoUrl;
+  const facialScore = isTextOnly ? 0 : (match?.facialScore ?? computed.facialScore);
   const textScore = match?.textScore ?? computed.textScore;
-  const overallConfidence =
-    Math.round((0.8 * facialScore + 0.2 * textScore) * 10) / 10;
+  const overallConfidence = isTextOnly
+    ? Number(match?.confidence ?? computed.overallConfidence)
+    : Math.round((0.8 * facialScore + 0.2 * textScore) * 10) / 10;
   const matchedAttributes =
     match?.matchedAttributes?.length ? match.matchedAttributes : computed.matchedAttributes;
 
@@ -272,13 +278,46 @@ export default function MatchAlertScreen() {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.card}>
           <View style={styles.pipelineRow}>
-            <View style={styles.pipelineBadge}>
-              <Text style={styles.pipelineBadgeText}>✨ 80/20 MULTIMODAL AI PIPELINE</Text>
+            <View
+              style={[
+                styles.pipelineBadge,
+                isTextOnly && { backgroundColor: '#FEF3C7' },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.pipelineBadgeText,
+                  isTextOnly && { color: '#92400E' },
+                ]}
+              >
+                {isTextOnly
+                  ? '⚠ TEXT-ONLY PRELIMINARY (UNVERIFIED)'
+                  : '✨ 80/20 MULTIMODAL AI PIPELINE'}
+              </Text>
             </View>
             <Text style={styles.matchIdText}>
               ID #{match?.id ? match.id.slice(-4).toUpperCase() : '101'}
             </Text>
           </View>
+
+          {isTextOnly && (
+            <View
+              style={{
+                backgroundColor: '#FFFBEB',
+                borderWidth: 1,
+                borderColor: '#FCD34D',
+                borderRadius: 10,
+                padding: 10,
+                marginBottom: 12,
+              }}
+            >
+              <Text style={{ fontSize: 12, color: '#92400E', lineHeight: 17 }}>
+                Worst-Case Safety Triage: No photo was attached on one or both reports, so facial
+                matching was not run (0%). Official desk verification is required before
+                confirming this alert.
+              </Text>
+            </View>
+          )}
 
           <Text style={styles.cardTitle}>
             🤖 AI Candidate Match — {overallConfidence.toFixed(1)}% Confidence
