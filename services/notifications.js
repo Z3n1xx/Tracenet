@@ -59,6 +59,7 @@ export async function notifyStatusChange(name, status) {
     verified: `Your report for ${name} has been verified by the barangay.`,
     forwarded: `Your report for ${name} has been forwarded to CCPO.`,
     resolved: `Your report for ${name} has been resolved.`,
+    dismissed: `Your report for ${name} was cancelled as a false alarm.`,
   };
 
   await Notifications.scheduleNotificationAsync({

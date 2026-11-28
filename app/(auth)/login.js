@@ -66,7 +66,7 @@ export default function LoginScreen() {
           <Text style={styles.label}>Email / Phone Number</Text>
           <TextInput
             style={styles.input}
-            placeholder="juan@example.com"
+            placeholder="Ex. juan@example.com"
             placeholderTextColor={Colors.textGray}
             value={email}
             onChangeText={setEmail}

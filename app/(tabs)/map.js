@@ -4,36 +4,34 @@ import { Map, Camera, Marker } from '@maplibre/maplibre-react-native';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import Colors from '../../constants/colors';
+import { OSM_STYLE, CEBU_CENTER } from '../../constants/mapStyle';
+import { isDismissedStatus } from '../../constants/reportStatus';
 
-// Cebu City center — MapLibre uses [longitude, latitude] order
-const CEBU_CENTER = [123.8854, 10.3157];
-
-// Free OpenStreetMap raster tiles — no API key, no billing, no signup.
-const OSM_STYLE = {
-  version: 8,
-  sources: {
-    osm: {
-      type: 'raster',
-      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-      tileSize: 256,
-      attribution: '© OpenStreetMap contributors',
-      maxzoom: 19,
-    },
-  },
-  layers: [
-    {
-      id: 'osm-layer',
-      type: 'raster',
-      source: 'osm',
-    },
-  ],
-};
+// Generous bounding box covering Cebu province, to filter out bad/default
+// GPS fixes (e.g. an emulator's fake location) that would otherwise plot a
+// pin far outside the visible map and off the edge of the screen.
+const CEBU_BOUNDS = { minLat: 9.4, maxLat: 11.6, minLng: 123.0, maxLng: 124.6 };
+function isWithinCebu(lat, lng) {
+  return (
+    lat >= CEBU_BOUNDS.minLat && lat <= CEBU_BOUNDS.maxLat &&
+    lng >= CEBU_BOUNDS.minLng && lng <= CEBU_BOUNDS.maxLng
+  );
+}
 
 export default function MapScreen() {
   const [filter, setFilter] = useState('all');
   const [selectedPin, setSelectedPin] = useState(null);
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [mapReady, setMapReady] = useState(false);
+
+  // Fallback in case the map tiles never load (e.g. no network) — without
+  // this, onDidFinishLoadingMap never fires and pins never render, even
+  // though reports keep arriving from Firestore's local cache.
+  useEffect(() => {
+    const timeout = setTimeout(() => setMapReady(true), 8000);
+    return () => clearTimeout(timeout);
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onSnapshot(
@@ -41,7 +39,10 @@ export default function MapScreen() {
       (snap) => {
         const withCoords = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
-          .filter((r) => typeof r.latitude === 'number' && typeof r.longitude === 'number');
+          .filter((r) =>
+            typeof r.latitude === 'number' && typeof r.longitude === 'number' &&
+            isWithinCebu(r.latitude, r.longitude) && !isDismissedStatus(r.status)
+          );
         setReports(withCoords);
         setLoading(false);
       },
@@ -80,9 +81,14 @@ export default function MapScreen() {
       </View>
 
       <View style={styles.mapWrap}>
-        <Map style={styles.map} mapStyle={OSM_STYLE} onPress={() => setSelectedPin(null)}>
+        <Map
+          style={styles.map}
+          mapStyle={OSM_STYLE}
+          onPress={() => setSelectedPin(null)}
+          onDidFinishLoadingMap={() => setMapReady(true)}
+        >
           <Camera initialViewState={{ center: CEBU_CENTER, zoom: 12 }} />
-          {pins.map((pin) => (
+          {mapReady && pins.map((pin) => (
             <Marker
               key={pin.id}
               lngLat={[pin.longitude, pin.latitude]}
@@ -173,7 +179,7 @@ const styles = StyleSheet.create({
   filterBtnActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
   filterText: { fontSize: 13, color: Colors.textGray, fontWeight: '600' },
   filterTextActive: { color: Colors.white },
-  mapWrap: { flex: 1 },
+  mapWrap: { flex: 1, overflow: 'hidden' },
   map: { flex: 1 },
   loadingOverlay: {
     ...StyleSheet.absoluteFillObject,

@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import * as ImagePicker from 'expo-image-picker';
+import FaceDetection from '@react-native-ml-kit/face-detection';
 import * as Location from 'expo-location';
 import { router, useLocalSearchParams } from 'expo-router';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
@@ -12,6 +13,10 @@ import { auth, db } from '../../services/firebase';
 import { uploadPhoto } from '../../services/cloudinary';
 import Colors from '../../constants/colors';
 import { sanitizeName, sanitizeAge } from '../../utils/sanitize';
+import { matchBarangay } from '../../constants/barangays';
+import { BARANGAY_CENTERS } from '../../constants/barangayCenters';
+import BarangayPicker from '../../components/BarangayPicker';
+import LocationPinPicker from '../../components/LocationPinPicker';
 
 export default function ReportScreen() {
   const { type: typeParam } = useLocalSearchParams();
@@ -20,15 +25,19 @@ export default function ReportScreen() {
 
 function ReportForm({ typeParam }) {
   const isSighting = typeParam === 'sighting';
-  const [name, setName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [middleName, setMiddleName] = useState('');
   const [age, setAge] = useState('');
   const [sex, setSex] = useState('Female');
-  const [location, setLocation] = useState('');
+  const [barangay, setBarangay] = useState('');
   const [coords, setCoords] = useState(null);
   const [description, setDescription] = useState('');
-  const [photo, setPhoto] = useState(null);
+  const [photos, setPhotos] = useState([]);
   const [loading, setLoading] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [showBarangayPicker, setShowBarangayPicker] = useState(false);
+  const [showPinPicker, setShowPinPicker] = useState(false);
 
   async function useCurrentLocation() {
     setLocating(true);
@@ -38,26 +47,69 @@ function ReportForm({ typeParam }) {
         Alert.alert('Permission needed', 'Please allow location access in settings.');
         return;
       }
-      const position = await Location.getCurrentPositionAsync({});
-      setCoords({
+      const position = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Highest,
+      });
+      const current = {
         latitude: position.coords.latitude,
         longitude: position.coords.longitude,
-      });
-      const [place] = await Location.reverseGeocodeAsync({
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
-      });
-      if (place) {
-        const parts = [place.street, place.district || place.subregion, place.city].filter(Boolean);
-        setLocation(parts.join(', ') || 'Current location');
+      };
+      setCoords(current);
+
+      const [place] = await Location.reverseGeocodeAsync(current);
+      // Only trust the match if nothing contradicts it being Cebu City —
+      // several PH barangay names repeat across neighboring cities/towns.
+      const cityLooksRight = !place?.city || /cebu/i.test(place.city);
+      const matched = cityLooksRight
+        ? matchBarangay(place?.district || place?.subregion || '')
+        : null;
+      if (matched) {
+        setBarangay(matched);
       } else {
-        setLocation(`${position.coords.latitude.toFixed(5)}, ${position.coords.longitude.toFixed(5)}`);
+        Alert.alert(
+          'Pin set',
+          'Pin placed at your current location. Please select your barangay from the list.'
+        );
       }
     } catch {
-      Alert.alert('Error', 'Could not get your current location. Please enter it manually.');
+      Alert.alert('Error', 'Could not get your current location. Please drop a pin manually.');
     } finally {
       setLocating(false);
     }
+  }
+
+  const MAX_PHOTOS = 3;
+
+  async function checkFace(uri) {
+    try {
+      const faces = await FaceDetection.detect(uri, { performanceMode: 'fast' });
+      if (faces.length === 0) return 'no-face';
+      if (faces.length > 1) return 'multiple-faces';
+      return 'ok';
+    } catch (e) {
+      console.warn('Face detection failed:', e.message);
+      return 'unknown';
+    }
+  }
+
+  function addPhotos(uris) {
+    const room = MAX_PHOTOS - photos.length;
+    const toAdd = uris.slice(0, room).map((uri) => ({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      uri,
+      status: 'checking',
+    }));
+    if (toAdd.length === 0) return;
+    setPhotos((prev) => [...prev, ...toAdd]);
+    toAdd.forEach((p) => {
+      checkFace(p.uri).then((status) => {
+        setPhotos((cur) => cur.map((x) => (x.id === p.id ? { ...x, status } : x)));
+      });
+    });
+  }
+
+  function removePhoto(id) {
+    setPhotos((prev) => prev.filter((p) => p.id !== id));
   }
 
   async function pickFromGallery() {
@@ -66,13 +118,18 @@ function ReportForm({ typeParam }) {
       Alert.alert('Permission needed', 'Please allow photo access in settings.');
       return;
     }
+    const room = MAX_PHOTOS - photos.length;
+    if (room <= 0) return;
+    const multi = room > 1;
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [3, 4],
+      allowsMultipleSelection: multi,
+      selectionLimit: multi ? room : 1,
+      allowsEditing: !multi,
+      aspect: !multi ? [3, 4] : undefined,
       quality: 0.8,
     });
-    if (!result.canceled) setPhoto(result.assets[0].uri);
+    if (!result.canceled) addPhotos(result.assets.map((a) => a.uri));
   }
 
   async function takeFromCamera() {
@@ -81,61 +138,68 @@ function ReportForm({ typeParam }) {
       Alert.alert('Permission needed', 'Please allow camera access in settings.');
       return;
     }
+    if (photos.length >= MAX_PHOTOS) return;
     const result = await ImagePicker.launchCameraAsync({
       allowsEditing: true,
       aspect: [3, 4],
       quality: 0.8,
     });
-    if (!result.canceled) setPhoto(result.assets[0].uri);
+    if (!result.canceled) addPhotos([result.assets[0].uri]);
+  }
+
+  function promptAddPhoto() {
+    Alert.alert('Add Photo', undefined, [
+      { text: 'Gallery', onPress: pickFromGallery },
+      { text: 'Camera', onPress: takeFromCamera },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   }
 
   async function handleNext() {
-    if (!location || (!isSighting && !name)) {
-      Alert.alert(
-        'Missing fields',
-        isSighting
-          ? 'Please provide the location where the person was seen.'
-          : 'Please provide the name and last known location.'
-      );
+    const missingLocation = !barangay || !coords;
+    const missingName = !isSighting && !(firstName && lastName);
+    if (missingLocation || missingName) {
+      const messages = [
+        missingLocation && 'select a barangay and drop a pin for the location',
+        missingName && 'provide the name',
+      ].filter(Boolean);
+      Alert.alert('Missing fields', `Please ${messages.join(' and ')}.`);
       return;
     }
     setLoading(true);
     try {
-      let photoUrl = null;
-      if (photo) {
-        try {
-          photoUrl = await uploadPhoto(photo);
-        } catch (e) {
-          console.warn('Photo upload failed:', e.message);
-          Alert.alert(
-            'Photo upload failed',
-            'Your report will be submitted without the photo. You can try again later.'
-          );
-        }
+      const uploadResults = await Promise.allSettled(photos.map((p) => uploadPhoto(p.uri)));
+      const photoUrls = [];
+      let failedCount = 0;
+      uploadResults.forEach((r) => {
+        if (r.status === 'fulfilled') photoUrls.push(r.value);
+        else failedCount += 1;
+      });
+      if (failedCount > 0) {
+        Alert.alert(
+          'Some photos failed to upload',
+          `${failedCount} of ${photos.length} photo(s) could not be uploaded. The report will be submitted with the rest.`
+        );
       }
 
-      let finalCoords = coords;
-      if (!finalCoords && location) {
-        try {
-          const geocoded = await Location.geocodeAsync(location);
-          if (geocoded.length > 0) {
-            finalCoords = { latitude: geocoded[0].latitude, longitude: geocoded[0].longitude };
-          }
-        } catch (e) {
-          console.warn('Geocoding failed:', e.message);
-        }
-      }
+      const fullName = [firstName, middleName, lastName].filter(Boolean).join(' ');
+      const location = `Brgy. ${barangay}, Cebu City`;
 
       const docRef = await addDoc(collection(db, 'reports'), {
         type: isSighting ? 'sighting' : 'missing',
-        name: name || 'Unidentified person',
+        name: fullName || 'Unidentified person',
+        lastName,
+        firstName,
+        middleName,
         age: age ? Number(age) : null,
         sex,
+        barangay,
         location,
-        latitude: finalCoords?.latitude ?? null,
-        longitude: finalCoords?.longitude ?? null,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
         description,
-        photoUrl,
+        photoUrl: photoUrls[0] || null,
+        photoUrls,
         reportedByUid: auth.currentUser.uid,
         reportedByName: auth.currentUser.displayName || 'Unknown',
         status: 'submitted',
@@ -177,51 +241,104 @@ function ReportForm({ typeParam }) {
         keyboardShouldPersistTaps="handled"
       >
         {/* Photo Upload */}
-        <TouchableOpacity
-          style={styles.photoUpload}
-          onPress={photo ? undefined : pickFromGallery}
-          activeOpacity={photo ? 1 : 0.7}
-        >
-          {photo ? (
-            <>
-              <Image source={{ uri: photo }} style={styles.photoPreview} />
-              <TouchableOpacity style={styles.removePhoto} onPress={() => setPhoto(null)}>
-                <Text style={styles.removePhotoText}>✕ Remove</Text>
+        {photos.length === 0 ? (
+          <View style={styles.photoUpload}>
+            <View style={styles.uploadIcon}>
+              <Text style={styles.uploadIconText}>📷</Text>
+            </View>
+            <Text style={styles.uploadTitle}>
+              {isSighting ? 'Upload a Photo' : 'Upload Recent Photo(s)'}
+            </Text>
+            <Text style={styles.uploadSub}>
+              {isSighting
+                ? 'Helps verify the sighting'
+                : 'Add 2-3 clear photos — photo quality matters most for AI matching'}
+            </Text>
+            <View style={styles.uploadBtns}>
+              <TouchableOpacity style={styles.uploadBtn} onPress={pickFromGallery}>
+                <Text style={styles.uploadBtnText}>Gallery</Text>
               </TouchableOpacity>
-            </>
-          ) : (
-            <>
-              <View style={styles.uploadIcon}>
-                <Text style={styles.uploadIconText}>📷</Text>
-              </View>
-              <Text style={styles.uploadTitle}>
-                {isSighting ? 'Upload a Photo' : 'Upload Recent Photo'}
-              </Text>
-              <Text style={styles.uploadSub}>
-                {isSighting ? 'Helps verify the sighting' : 'Used for AI facial matching'}
-              </Text>
-              <View style={styles.uploadBtns}>
-                <TouchableOpacity style={styles.uploadBtn} onPress={pickFromGallery}>
-                  <Text style={styles.uploadBtnText}>Gallery</Text>
+              <TouchableOpacity style={styles.uploadBtn} onPress={takeFromCamera}>
+                <Text style={styles.uploadBtnText}>Camera</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
+          <>
+            <View style={styles.photoRow}>
+              {photos.map((p) => (
+                <View key={p.id} style={styles.photoTile}>
+                  <Image source={{ uri: p.uri }} style={styles.photoThumb} />
+                  <TouchableOpacity style={styles.photoRemove} onPress={() => removePhoto(p.id)}>
+                    <Text style={styles.photoRemoveText}>✕</Text>
+                  </TouchableOpacity>
+                  {p.status === 'checking' && (
+                    <View style={[styles.photoBadge, styles.photoBadgeNeutral]}>
+                      <Text style={styles.photoBadgeText}>Checking...</Text>
+                    </View>
+                  )}
+                  {p.status === 'ok' && (
+                    <View style={[styles.photoBadge, styles.photoBadgeOk]}>
+                      <Text style={styles.photoBadgeText}>✓ Face detected</Text>
+                    </View>
+                  )}
+                  {p.status === 'no-face' && (
+                    <View style={[styles.photoBadge, styles.photoBadgeWarn]}>
+                      <Text style={styles.photoBadgeText}>⚠ No face found</Text>
+                    </View>
+                  )}
+                  {p.status === 'multiple-faces' && (
+                    <View style={[styles.photoBadge, styles.photoBadgeWarn]}>
+                      <Text style={styles.photoBadgeText}>⚠ More than 1 face</Text>
+                    </View>
+                  )}
+                </View>
+              ))}
+              {photos.length < MAX_PHOTOS && (
+                <TouchableOpacity style={styles.addPhotoTile} onPress={promptAddPhoto}>
+                  <Text style={styles.addPhotoPlus}>+</Text>
+                  <Text style={styles.addPhotoLabel}>Add Photo</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.uploadBtn} onPress={takeFromCamera}>
-                  <Text style={styles.uploadBtnText}>Camera</Text>
-                </TouchableOpacity>
-              </View>
-            </>
-          )}
-        </TouchableOpacity>
+              )}
+            </View>
+            {photos.some((p) => p.status === 'no-face' || p.status === 'multiple-faces') && (
+              <Text style={styles.photoWarning}>
+                Try retaking the flagged photo(s) — a single clear face improves AI match accuracy.
+              </Text>
+            )}
+          </>
+        )}
 
         {/* Name */}
         <Text style={styles.label}>
-          {isSighting ? 'Name (if known)' : 'Full Name of Missing Person'}
+          Last Name{isSighting ? ' (if known)' : ''}
         </Text>
         <TextInput
           style={styles.input}
-          placeholder={isSighting ? 'Leave blank if unknown' : 'Full name'}
+          placeholder={isSighting ? 'Leave blank if unknown' : 'Ex. Dela Cruz'}
           placeholderTextColor={Colors.textGray}
-          value={name}
-          onChangeText={(v) => setName(sanitizeName(v))}
+          value={lastName}
+          onChangeText={(v) => setLastName(sanitizeName(v))}
+        />
+
+        <Text style={styles.label}>
+          First Name{isSighting ? ' (if known)' : ''}
+        </Text>
+        <TextInput
+          style={styles.input}
+          placeholder={isSighting ? 'Leave blank if unknown' : 'Ex. Juan'}
+          placeholderTextColor={Colors.textGray}
+          value={firstName}
+          onChangeText={(v) => setFirstName(sanitizeName(v))}
+        />
+
+        <Text style={styles.label}>Middle Name (optional)</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Ex. Santos"
+          placeholderTextColor={Colors.textGray}
+          value={middleName}
+          onChangeText={(v) => setMiddleName(sanitizeName(v))}
         />
 
         {/* Age + Gender */}
@@ -230,7 +347,7 @@ function ReportForm({ typeParam }) {
             <Text style={styles.label}>Age</Text>
             <TextInput
               style={styles.input}
-              placeholder="34"
+              placeholder="Ex. 34"
               placeholderTextColor={Colors.textGray}
               value={age}
               onChangeText={(v) => setAge(sanitizeAge(v))}
@@ -264,13 +381,21 @@ function ReportForm({ typeParam }) {
             </Text>
           </TouchableOpacity>
         </View>
-        <TextInput
-          style={styles.input}
-          placeholder="Brgy., Street, Cebu City"
-          placeholderTextColor={Colors.textGray}
-          value={location}
-          onChangeText={(v) => { setLocation(v); setCoords(null); }}
-        />
+        <TouchableOpacity style={styles.selectBox} onPress={() => setShowBarangayPicker(true)}>
+          <Text style={[styles.selectBoxText, !barangay && styles.selectBoxPlaceholder]}>
+            {barangay ? `Brgy. ${barangay}` : 'Select barangay'}
+          </Text>
+          <Text style={styles.selectBoxChevron}>›</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.selectBox} onPress={() => setShowPinPicker(true)}>
+          <Text style={[styles.selectBoxText, !coords && styles.selectBoxPlaceholder]}>
+            {coords
+              ? `📍 Pin set (${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)})`
+              : 'Drop a pin on the map'}
+          </Text>
+          <Text style={styles.selectBoxChevron}>›</Text>
+        </TouchableOpacity>
 
         {/* Description */}
         <Text style={styles.label}>
@@ -278,7 +403,7 @@ function ReportForm({ typeParam }) {
         </Text>
         <TextInput
           style={[styles.input, styles.textarea]}
-          placeholder="White blouse, blue jeans, wearing eyeglasses..."
+          placeholder="Ex. White blouse, blue jeans, wearing eyeglasses..."
           placeholderTextColor={Colors.textGray}
           value={description}
           onChangeText={setDescription}
@@ -297,6 +422,23 @@ function ReportForm({ typeParam }) {
           </Text>
         </TouchableOpacity>
       </KeyboardAwareScrollView>
+
+      <BarangayPicker
+        visible={showBarangayPicker}
+        selected={barangay}
+        onSelect={(b) => {
+          if (b !== barangay) setCoords(null);
+          setBarangay(b);
+        }}
+        onClose={() => setShowBarangayPicker(false)}
+      />
+      <LocationPinPicker
+        visible={showPinPicker}
+        initialCoords={coords}
+        fallbackCenter={barangay ? BARANGAY_CENTERS[barangay] : undefined}
+        onConfirm={(pin) => { setCoords(pin); setShowPinPicker(false); }}
+        onClose={() => setShowPinPicker(false)}
+      />
     </View>
   );
 }
@@ -359,9 +501,45 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   uploadBtnText: { fontSize: 13, color: Colors.primary, fontWeight: '700' },
-  photoPreview: { width: 160, height: 200, borderRadius: 10 },
-  removePhoto: { marginTop: 10 },
-  removePhotoText: { color: Colors.danger, fontSize: 13, fontWeight: '600' },
+  photoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 8 },
+  photoTile: { width: 104, alignItems: 'center' },
+  photoThumb: { width: 104, height: 130, borderRadius: 10, backgroundColor: Colors.border },
+  photoRemove: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: Colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoRemoveText: { color: Colors.white, fontSize: 11, fontWeight: '800' },
+  photoBadge: {
+    marginTop: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 6,
+    width: '100%',
+  },
+  photoBadgeNeutral: { backgroundColor: Colors.border },
+  photoBadgeOk: { backgroundColor: '#DCFCE7' },
+  photoBadgeWarn: { backgroundColor: '#FEE2E2' },
+  photoBadgeText: { fontSize: 10, fontWeight: '700', color: Colors.textDark, textAlign: 'center' },
+  addPhotoTile: {
+    width: 104,
+    height: 130,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addPhotoPlus: { fontSize: 28, color: Colors.primary, fontWeight: '300' },
+  addPhotoLabel: { fontSize: 11, color: Colors.primary, fontWeight: '700', marginTop: 2 },
+  photoWarning: { fontSize: 12, color: Colors.danger, marginBottom: 14, lineHeight: 17 },
   label: { fontSize: 13, fontWeight: '600', color: Colors.textDark, marginBottom: 6 },
   labelRow: {
     flexDirection: 'row',
@@ -381,6 +559,20 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   textarea: { height: 100, textAlignVertical: 'top' },
+  selectBox: {
+    backgroundColor: Colors.white,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: 10,
+    padding: 13,
+    marginBottom: 14,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  selectBoxText: { fontSize: 14, color: Colors.textDark, flexShrink: 1 },
+  selectBoxPlaceholder: { color: Colors.textGray },
+  selectBoxChevron: { fontSize: 18, color: Colors.textGray, fontWeight: '700' },
   rowFields: { flexDirection: 'row', gap: 12 },
   rowFieldHalf: { flex: 1 },
   sexRow: { flexDirection: 'row', gap: 8 },

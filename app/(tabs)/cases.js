@@ -4,13 +4,7 @@ import { router } from 'expo-router';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import Colors from '../../constants/colors';
-
-const STATUS_COLORS = {
-  submitted: { bg: '#FFF3CD', text: '#8A6D1D' },
-  verified: { bg: '#FEE2E2', text: Colors.danger },
-  forwarded: { bg: '#FEE2E2', text: Colors.danger },
-  resolved: { bg: '#DCFCE7', text: Colors.success },
-};
+import { getStatusInfo, isDismissedStatus } from '../../constants/reportStatus';
 
 export default function CasesScreen() {
   const [cases, setCases] = useState([]);
@@ -19,7 +13,9 @@ export default function CasesScreen() {
     const unsubscribe = onSnapshot(
       collection(db, 'reports'),
       (snap) => {
-        const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const rows = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((r) => !isDismissedStatus(r.status));
         rows.sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
         setCases(rows);
       },
@@ -44,7 +40,7 @@ export default function CasesScreen() {
         showsVerticalScrollIndicator={false}
         renderItem={({ item }) => {
           const status = item.status || 'submitted';
-          const statusStyle = STATUS_COLORS[status] ?? STATUS_COLORS.submitted;
+          const statusStyle = getStatusInfo(status);
           return (
             <TouchableOpacity
               style={styles.card}
@@ -56,8 +52,8 @@ export default function CasesScreen() {
               </Text>
               <View style={styles.cardTop}>
                 <Text style={styles.name}>{item.name}{item.age ? `, ${item.age}` : ''}</Text>
-                <View style={[styles.badge, { backgroundColor: statusStyle.bg }]}>
-                  <Text style={[styles.badgeText, { color: statusStyle.text }]}>{status}</Text>
+                <View style={[styles.badge, { backgroundColor: statusStyle.badgeBg }]}>
+                  <Text style={[styles.badgeText, { color: statusStyle.badgeText }]}>{status}</Text>
                 </View>
               </View>
               <Text style={styles.detail}>Case #{item.id.slice(0, 6)} • {item.location}</Text>

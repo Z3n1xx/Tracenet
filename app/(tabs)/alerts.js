@@ -7,25 +7,12 @@ import { router } from 'expo-router';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import Colors from '../../constants/colors';
-
-const STATUS_META = {
-  submitted: { type: 'New Report', severity: 'medium', verb: ' submitted a new report' },
-  verified: { type: 'Verified', severity: 'medium', verb: "'s report was verified by the barangay" },
-  forwarded: { type: 'Forwarded', severity: 'high', verb: "'s case was forwarded to CCPO" },
-  resolved: { type: 'Resolved', severity: 'low', verb: "'s case was resolved" },
-};
+import { REPORT_STATUSES, getStatusInfo } from '../../constants/reportStatus';
 
 const SEVERITY_COLORS = {
   high: Colors.danger,
   medium: Colors.warning,
   low: Colors.success,
-};
-
-const TYPE_COLORS = {
-  'New Report': Colors.accent,
-  'Verified': Colors.primary,
-  'Forwarded': '#7C3AED',
-  'Resolved': Colors.success,
 };
 
 function timeAgo(date) {
@@ -50,8 +37,8 @@ function AlertCard({ item, onPress }) {
       <View style={[styles.severityBar, { backgroundColor: SEVERITY_COLORS[item.severity] }]} />
       <View style={styles.cardContent}>
         <View style={styles.cardTop}>
-          <View style={[styles.typeBadge, { backgroundColor: TYPE_COLORS[item.type] + '22' }]}>
-            <Text style={[styles.typeText, { color: TYPE_COLORS[item.type] }]}>{item.type}</Text>
+          <View style={[styles.typeBadge, { backgroundColor: item.typeColor + '22' }]}>
+            <Text style={[styles.typeText, { color: item.typeColor }]}>{item.type}</Text>
           </View>
           <Text style={styles.time}>{item.time}</Text>
         </View>
@@ -84,13 +71,14 @@ export default function AlertsScreen() {
   }, []);
 
   const alerts = reports.map((r) => {
-    const meta = STATUS_META[r.status] || STATUS_META.submitted;
+    const info = getStatusInfo(r.status);
     return {
       id: r.id,
       reportId: r.id,
-      type: meta.type,
-      severity: meta.severity,
-      title: `${r.name}${meta.verb}`,
+      type: info.alertType,
+      typeColor: info.alertColor,
+      severity: info.severity,
+      title: `${r.name}${info.alertVerb}`,
       detail: `${r.location}${r.reportedByName ? ` • Reported by ${r.reportedByName}` : ''}`,
       time: timeAgo(r.createdAt?.toDate?.()),
       read: readIds.has(r.id),
@@ -108,7 +96,7 @@ export default function AlertsScreen() {
     setReadIds(new Set(alerts.map((a) => a.id)));
   }
 
-  const types = ['All', 'New Report', 'Verified', 'Forwarded', 'Resolved'];
+  const types = ['All', ...Object.values(REPORT_STATUSES).map((s) => s.alertType)];
   const filtered = filter === 'All' ? alerts : alerts.filter((a) => a.type === filter);
 
   return (

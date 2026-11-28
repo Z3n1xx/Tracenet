@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Image } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Image, Alert } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { doc, onSnapshot } from 'firebase/firestore';
-import { db } from '../services/firebase';
+import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { auth, db } from '../services/firebase';
 import Colors from '../constants/colors';
+import { getProgressStageIndex, isDismissedStatus, isReportActive } from '../constants/reportStatus';
 
 const DEMO_CASE = {
   id: '2038',
@@ -15,10 +16,8 @@ const DEMO_CASE = {
   status: 'verified',
 };
 
-const STAGE_ORDER = ['submitted', 'verified', 'forwarded', 'resolved'];
-
 function buildSteps(status) {
-  const stageIndex = STAGE_ORDER.indexOf(status);
+  const stageIndex = getProgressStageIndex(status);
   return [
     { id: 1, label: 'Report Submitted', status: 'done' },
     { id: 2, label: 'Verified by Barangay', status: stageIndex >= 1 ? 'done' : 'pending' },
@@ -46,6 +45,7 @@ export default function CaseStatusScreen() {
   const { id } = useLocalSearchParams();
   const [caseData, setCaseData] = useState(id ? null : DEMO_CASE);
   const [loading, setLoading] = useState(!!id);
+  const [dismissing, setDismissing] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -87,7 +87,34 @@ export default function CaseStatusScreen() {
   }
 
   const steps = buildSteps(caseData.status || 'submitted');
-  const isActive = caseData.status !== 'resolved';
+  const isDismissed = isDismissedStatus(caseData.status);
+  const isActive = isReportActive(caseData.status);
+  const isOwner = !!auth.currentUser && caseData.reportedByUid === auth.currentUser.uid;
+  const canDismiss = isOwner && id && caseData.status !== 'resolved' && !isDismissed;
+
+  function handleDismiss() {
+    Alert.alert(
+      'Mark as False Alarm?',
+      'This cancels the report and removes it from the public Cases list and Map. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Yes, Cancel Report',
+          style: 'destructive',
+          onPress: async () => {
+            setDismissing(true);
+            try {
+              await updateDoc(doc(db, 'reports', id), { status: 'dismissed' });
+            } catch (e) {
+              Alert.alert('Error', 'Could not cancel the report. Please try again.');
+            } finally {
+              setDismissing(false);
+            }
+          },
+        },
+      ]
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -96,42 +123,54 @@ export default function CaseStatusScreen() {
           <Text style={styles.backText}>‹ Back</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Case #{caseData.id?.slice(0, 6) || caseData.id}</Text>
-        <Text style={styles.headerSub}>{isActive ? 'Active' : 'Resolved'}</Text>
+        <Text style={styles.headerSub}>{isDismissed ? 'Cancelled' : isActive ? 'Active' : 'Resolved'}</Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        {isDismissed && (
+          <View style={styles.dismissedBanner}>
+            <Text style={styles.dismissedBannerText}>
+              🚫 This report was marked as a false alarm and cancelled by the reporter.
+            </Text>
+          </View>
+        )}
+
         {/* Progress */}
-        <Text style={styles.sectionTitle}>Case Progress</Text>
-        <View style={styles.stepsCard}>
-          {steps.map((step, index) => (
-            <View key={step.id} style={styles.stepRow}>
-              <View style={styles.stepLeft}>
-                <View style={[
-                  styles.stepCircle,
-                  step.status === 'done' && styles.stepCircleDone,
-                  step.status === 'active' && styles.stepCircleActive,
-                ]}>
-                  <StepIcon status={step.status} />
+        {!isDismissed && (
+          <>
+            <Text style={styles.sectionTitle}>Case Progress</Text>
+            <View style={styles.stepsCard}>
+              {steps.map((step, index) => (
+                <View key={step.id} style={styles.stepRow}>
+                  <View style={styles.stepLeft}>
+                    <View style={[
+                      styles.stepCircle,
+                      step.status === 'done' && styles.stepCircleDone,
+                      step.status === 'active' && styles.stepCircleActive,
+                    ]}>
+                      <StepIcon status={step.status} />
+                    </View>
+                    {index < steps.length - 1 && (
+                      <View style={[
+                        styles.stepLine,
+                        step.status === 'done' && styles.stepLineDone,
+                      ]} />
+                    )}
+                  </View>
+                  <View style={styles.stepContent}>
+                    <Text style={[
+                      styles.stepLabel,
+                      step.status === 'done' && styles.stepLabelDone,
+                      step.status === 'active' && styles.stepLabelActive,
+                    ]}>
+                      {step.label}
+                    </Text>
+                  </View>
                 </View>
-                {index < steps.length - 1 && (
-                  <View style={[
-                    styles.stepLine,
-                    step.status === 'done' && styles.stepLineDone,
-                  ]} />
-                )}
-              </View>
-              <View style={styles.stepContent}>
-                <Text style={[
-                  styles.stepLabel,
-                  step.status === 'done' && styles.stepLabelDone,
-                  step.status === 'active' && styles.stepLabelActive,
-                ]}>
-                  {step.label}
-                </Text>
-              </View>
+              ))}
             </View>
-          ))}
-        </View>
+          </>
+        )}
 
         {/* Case Details */}
         <Text style={styles.sectionTitle}>Case Details</Text>
@@ -153,6 +192,18 @@ export default function CaseStatusScreen() {
             <Text style={styles.detailLineLabel}>Status: </Text>{caseData.status || 'submitted'}
           </Text>
         </View>
+
+        {canDismiss && (
+          <TouchableOpacity
+            style={[styles.dismissBtn, dismissing && styles.dismissBtnDisabled]}
+            onPress={handleDismiss}
+            disabled={dismissing}
+          >
+            <Text style={styles.dismissBtnText}>
+              {dismissing ? 'Cancelling...' : 'Mark as False Alarm / Cancel Report'}
+            </Text>
+          </TouchableOpacity>
+        )}
       </ScrollView>
     </View>
   );
@@ -232,4 +283,23 @@ const styles = StyleSheet.create({
   },
   detailLine: { fontSize: 13, color: Colors.textDark, marginBottom: 10, lineHeight: 19 },
   detailLineLabel: { fontWeight: '700', color: Colors.textGray },
+  dismissedBanner: {
+    backgroundColor: '#F3F4F6',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  dismissedBannerText: { fontSize: 13, color: Colors.textGray, lineHeight: 19 },
+  dismissBtn: {
+    borderWidth: 1.5,
+    borderColor: Colors.danger,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  dismissBtnDisabled: { opacity: 0.6 },
+  dismissBtnText: { color: Colors.danger, fontSize: 14, fontWeight: '700' },
 });

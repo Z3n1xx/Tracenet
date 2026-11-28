@@ -136,7 +136,7 @@ export default function RegisterScreen() {
         <Text style={styles.label}>Last Name</Text>
         <TextInput
           style={styles.input}
-          placeholder="Dela Cruz"
+          placeholder="Ex. Dela Cruz"
           placeholderTextColor={Colors.textGray}
           value={lastName}
           onChangeText={(v) => setLastName(sanitizeName(v))}
@@ -145,7 +145,7 @@ export default function RegisterScreen() {
         <Text style={styles.label}>First Name</Text>
         <TextInput
           style={styles.input}
-          placeholder="Juan"
+          placeholder="Ex. Juan"
           placeholderTextColor={Colors.textGray}
           value={firstName}
           onChangeText={(v) => setFirstName(sanitizeName(v))}
@@ -154,7 +154,7 @@ export default function RegisterScreen() {
         <Text style={styles.label}>Middle Name (optional)</Text>
         <TextInput
           style={styles.input}
-          placeholder="Santos"
+          placeholder="Ex. Santos"
           placeholderTextColor={Colors.textGray}
           value={middleName}
           onChangeText={(v) => setMiddleName(sanitizeName(v))}
@@ -165,7 +165,7 @@ export default function RegisterScreen() {
             <Text style={styles.label}>Age</Text>
             <TextInput
               style={styles.input}
-              placeholder="34"
+              placeholder="Ex. 34"
               placeholderTextColor={Colors.textGray}
               value={age}
               onChangeText={(v) => setAge(sanitizeAge(v))}
@@ -194,7 +194,7 @@ export default function RegisterScreen() {
         <Text style={styles.label}>Address</Text>
         <TextInput
           style={styles.input}
-          placeholder="Brgy., Street, Cebu City"
+          placeholder="Ex. Brgy. Lahug, Cebu City"
           placeholderTextColor={Colors.textGray}
           value={address}
           onChangeText={setAddress}
@@ -203,7 +203,7 @@ export default function RegisterScreen() {
         <Text style={styles.label}>Email Address</Text>
         <TextInput
           style={styles.input}
-          placeholder="juan@example.com"
+          placeholder="Ex. juan@example.com"
           placeholderTextColor={Colors.textGray}
           value={email}
           onChangeText={setEmail}
@@ -214,7 +214,7 @@ export default function RegisterScreen() {
         <Text style={styles.label}>Contact Number</Text>
         <TextInput
           style={styles.input}
-          placeholder="09XX-XXX-XXXX"
+          placeholder="Ex. 09XX-XXX-XXXX"
           placeholderTextColor={Colors.textGray}
           value={contactNumber}
           onChangeText={setContactNumber}

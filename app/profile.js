@@ -199,7 +199,7 @@ export default function ProfileScreen() {
         <Text style={styles.label}>Full Name</Text>
         <TextInput
           style={styles.input}
-          placeholder="Juan dela Cruz"
+          placeholder="Ex. Juan dela Cruz"
           placeholderTextColor={Colors.textGray}
           value={name}
           onChangeText={(v) => { setName(sanitizeName(v)); setSaved(false); }}
@@ -210,7 +210,7 @@ export default function ProfileScreen() {
             <Text style={styles.label}>Age</Text>
             <TextInput
               style={styles.input}
-              placeholder="34"
+              placeholder="Ex. 34"
               placeholderTextColor={Colors.textGray}
               value={age}
               onChangeText={(v) => { setAge(sanitizeAge(v)); setSaved(false); }}
@@ -243,7 +243,7 @@ export default function ProfileScreen() {
         <Text style={styles.label}>Address</Text>
         <TextInput
           style={styles.input}
-          placeholder="Brgy., Street, Cebu City"
+          placeholder="Ex. Brgy. Lahug, Cebu City"
           placeholderTextColor={Colors.textGray}
           value={address}
           onChangeText={(v) => { setAddress(v); setSaved(false); }}
@@ -252,7 +252,7 @@ export default function ProfileScreen() {
         <Text style={styles.label}>Contact Number</Text>
         <TextInput
           style={styles.input}
-          placeholder="09XX-XXX-XXXX"
+          placeholder="Ex. 09XX-XXX-XXXX"
           placeholderTextColor={Colors.textGray}
           value={contactNumber}
           onChangeText={(v) => { setContactNumber(v); setSaved(false); }}

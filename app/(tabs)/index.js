@@ -5,6 +5,7 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db } from '../../services/firebase';
 import { notifyStatusChange, registerPushToken } from '../../services/notifications';
 import Colors from '../../constants/colors';
+import { isDismissedStatus } from '../../constants/reportStatus';
 
 export default function HomeScreen() {
   const [cases, setCases] = useState([]);
@@ -87,9 +88,6 @@ export default function HomeScreen() {
           <TouchableOpacity style={styles.bellBtn} onPress={() => router.push('/profile')}>
             <Text style={styles.bellIcon}>👤</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.bellBtn}>
-            <Text style={styles.bellIcon}>🔔</Text>
-          </TouchableOpacity>
         </View>
       </View>
 
@@ -146,9 +144,9 @@ export default function HomeScreen() {
           >
             <View style={styles.caseCardTop}>
               <Text style={styles.caseName}>{c.name}{c.age ? `, ${c.age}` : ''}</Text>
-              <View style={styles.activeBadge}>
-                <Text style={styles.activeBadgeText}>
-                  {c.status === 'resolved' ? 'Resolved' : 'Active'}
+              <View style={[styles.activeBadge, isDismissedStatus(c.status) && styles.dismissedBadge]}>
+                <Text style={[styles.activeBadgeText, isDismissedStatus(c.status) && styles.dismissedBadgeText]}>
+                  {c.status === 'resolved' ? 'Resolved' : isDismissedStatus(c.status) ? 'Dismissed' : 'Active'}
                 </Text>
               </View>
             </View>
@@ -245,6 +243,8 @@ const styles = StyleSheet.create({
   caseName: { fontSize: 15, fontWeight: '700', color: Colors.textDark },
   activeBadge: { backgroundColor: '#FEE2E2', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
   activeBadgeText: { fontSize: 10, fontWeight: '700', color: Colors.danger },
+  dismissedBadge: { backgroundColor: '#F3F4F6' },
+  dismissedBadgeText: { color: Colors.textGray },
   caseDetail: { fontSize: 12, color: Colors.textGray, marginTop: 4 },
   caseNote: { fontSize: 11, color: Colors.textGray, marginTop: 4 },
   notifCard: {
