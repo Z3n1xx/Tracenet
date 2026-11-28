@@ -12,11 +12,13 @@ import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '../../services/firebase';
 import { uploadPhoto } from '../../services/cloudinary';
 import Colors from '../../constants/colors';
-import { sanitizeName, sanitizeAge } from '../../utils/sanitize';
+import { sanitizeName, sanitizeAge, sanitizeHeight } from '../../utils/sanitize';
 import { matchBarangay } from '../../constants/barangays';
 import { BARANGAY_CENTERS } from '../../constants/barangayCenters';
 import BarangayPicker from '../../components/BarangayPicker';
 import LocationPinPicker from '../../components/LocationPinPicker';
+
+const BODY_BUILDS = ['Slim', 'Average', 'Athletic', 'Heavy'];
 
 export default function ReportScreen() {
   const { type: typeParam } = useLocalSearchParams();
@@ -30,6 +32,10 @@ function ReportForm({ typeParam }) {
   const [middleName, setMiddleName] = useState('');
   const [age, setAge] = useState('');
   const [sex, setSex] = useState('Female');
+  const [height, setHeight] = useState('');
+  const [bodyBuild, setBodyBuild] = useState('');
+  const [hair, setHair] = useState('');
+  const [distinguishingMarks, setDistinguishingMarks] = useState('');
   const [barangay, setBarangay] = useState('');
   const [coords, setCoords] = useState(null);
   const [description, setDescription] = useState('');
@@ -193,6 +199,10 @@ function ReportForm({ typeParam }) {
         middleName,
         age: age ? Number(age) : null,
         sex,
+        height: height ? Number(height) : null,
+        bodyBuild,
+        hair,
+        distinguishingMarks,
         barangay,
         location,
         latitude: coords.latitude,
@@ -369,6 +379,52 @@ function ReportForm({ typeParam }) {
             </View>
           </View>
         </View>
+
+        {/* Height */}
+        <Text style={styles.label}>Height (cm){isSighting ? ' (if known)' : ''}</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Ex. 165"
+          placeholderTextColor={Colors.textGray}
+          value={height}
+          onChangeText={(v) => setHeight(sanitizeHeight(v))}
+          keyboardType="number-pad"
+        />
+
+        {/* Body Build */}
+        <Text style={styles.label}>Body Build</Text>
+        <View style={styles.chipRow}>
+          {BODY_BUILDS.map((b) => (
+            <TouchableOpacity
+              key={b}
+              style={[styles.chip, bodyBuild === b && styles.chipActive]}
+              onPress={() => setBodyBuild(bodyBuild === b ? '' : b)}
+            >
+              <Text style={[styles.chipText, bodyBuild === b && styles.chipTextActive]}>{b}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <Text style={styles.label}>Hair (color, length, style){isSighting ? ' (if known)' : ''}</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Ex. Black, short, straight"
+          placeholderTextColor={Colors.textGray}
+          value={hair}
+          onChangeText={setHair}
+        />
+
+        <Text style={styles.label}>Distinguishing Marks (optional)</Text>
+        <TextInput
+          style={[styles.input, styles.textarea]}
+          placeholder="Ex. Scar on left cheek, mole near right eyebrow, tattoo on forearm..."
+          placeholderTextColor={Colors.textGray}
+          value={distinguishingMarks}
+          onChangeText={setDistinguishingMarks}
+          multiline
+          numberOfLines={3}
+          textAlignVertical="top"
+        />
 
         {/* Location */}
         <View style={styles.labelRow}>
@@ -588,6 +644,18 @@ const styles = StyleSheet.create({
   sexBtnActive: { borderColor: Colors.primary, backgroundColor: Colors.primaryLight },
   sexBtnText: { fontSize: 14, fontWeight: '600', color: Colors.textGray },
   sexBtnTextActive: { color: Colors.primary },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
+  chip: {
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    backgroundColor: Colors.white,
+  },
+  chipActive: { borderColor: Colors.primary, backgroundColor: Colors.primaryLight },
+  chipText: { fontSize: 13, fontWeight: '600', color: Colors.textGray },
+  chipTextActive: { color: Colors.primary },
   nextBtn: {
     backgroundColor: Colors.primary,
     borderRadius: 12,

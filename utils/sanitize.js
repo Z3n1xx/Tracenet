@@ -8,3 +8,8 @@ export function sanitizeName(text) {
 export function sanitizeAge(text) {
   return text.replace(/[^0-9]/g, '').slice(0, 3);
 }
+
+// Strip anything but digits, capped at 3 characters (height in cm, e.g. "175").
+export function sanitizeHeight(text) {
+  return text.replace(/[^0-9]/g, '').slice(0, 3);
+}
