@@ -17,6 +17,8 @@ import { matchBarangay } from '../../constants/barangays';
 import { BARANGAY_CENTERS } from '../../constants/barangayCenters';
 import BarangayPicker from '../../components/BarangayPicker';
 import LocationPinPicker from '../../components/LocationPinPicker';
+import DateField from '../../components/DateField';
+import TimeField from '../../components/TimeField';
 
 const BODY_BUILDS = ['Slim', 'Average', 'Athletic', 'Heavy'];
 
@@ -36,6 +38,8 @@ function ReportForm({ typeParam }) {
   const [bodyBuild, setBodyBuild] = useState('');
   const [hair, setHair] = useState('');
   const [distinguishingMarks, setDistinguishingMarks] = useState('');
+  const [eventDate, setEventDate] = useState('');
+  const [eventTime, setEventTime] = useState('');
   const [barangay, setBarangay] = useState('');
   const [coords, setCoords] = useState(null);
   const [description, setDescription] = useState('');
@@ -203,6 +207,8 @@ function ReportForm({ typeParam }) {
         bodyBuild,
         hair,
         distinguishingMarks,
+        eventDate: eventDate || null,
+        eventTime: eventTime || null,
         barangay,
         location,
         latitude: coords.latitude,
@@ -425,6 +431,27 @@ function ReportForm({ typeParam }) {
           numberOfLines={3}
           textAlignVertical="top"
         />
+
+        {/* Date + Time */}
+        <View style={styles.rowFields}>
+          <View style={styles.rowFieldHalf}>
+            <Text style={styles.label}>
+              {isSighting ? 'Date of Sighting' : 'Date Last Seen'}
+            </Text>
+            <DateField
+              value={eventDate}
+              onChange={setEventDate}
+              style={styles.input}
+              defaultDate={new Date()}
+            />
+          </View>
+          <View style={styles.rowFieldHalf}>
+            <Text style={styles.label}>
+              {isSighting ? 'Time of Sighting' : 'Time Last Seen'}
+            </Text>
+            <TimeField value={eventTime} onChange={setEventTime} style={styles.input} />
+          </View>
+        </View>
 
         {/* Location */}
         <View style={styles.labelRow}>

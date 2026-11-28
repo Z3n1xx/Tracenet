@@ -10,15 +10,16 @@ function formatDate(date) {
   return `${mm}/${dd}/${yyyy}`;
 }
 
-function parseValue(value) {
+function parseValue(value, fallbackDate) {
   const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value || '');
   if (m) return new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2]));
+  if (fallbackDate) return fallbackDate;
   const fallback = new Date();
   fallback.setFullYear(fallback.getFullYear() - 25);
   return fallback;
 }
 
-export default function DateField({ value, onChange, style, placeholder = 'MM/DD/YYYY' }) {
+export default function DateField({ value, onChange, style, placeholder = 'MM/DD/YYYY', defaultDate }) {
   const [show, setShow] = useState(false);
 
   function handleChange(event, selectedDate) {
@@ -37,7 +38,7 @@ export default function DateField({ value, onChange, style, placeholder = 'MM/DD
       </TouchableOpacity>
       {show && (
         <DateTimePicker
-          value={parseValue(value)}
+          value={parseValue(value, defaultDate)}
           mode="date"
           display={Platform.OS === 'ios' ? 'spinner' : 'default'}
           maximumDate={new Date()}
