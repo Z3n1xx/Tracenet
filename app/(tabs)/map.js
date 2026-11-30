@@ -86,8 +86,9 @@ export default function MapScreen() {
           mapStyle={OSM_STYLE}
           onPress={() => setSelectedPin(null)}
           onDidFinishLoadingMap={() => setMapReady(true)}
+          touchRotate={false}
         >
-          <Camera initialViewState={{ center: CEBU_CENTER, zoom: 12 }} />
+          <Camera initialViewState={{ center: CEBU_CENTER, zoom: 12 }} minZoom={9} />
           {mapReady && pins.map((pin) => (
             <Marker
               key={pin.id}

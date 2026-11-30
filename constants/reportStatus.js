@@ -77,3 +77,10 @@ export function isReportActive(status) {
 export function getProgressStageIndex(status) {
   return PROGRESS_STAGES.indexOf(status);
 }
+
+// True once a barangay official has verified the report (verified,
+// forwarded, or resolved all count) — false for 'submitted' (not yet
+// reviewed) and 'dismissed' (never will be).
+export function isVerifiedOrLater(status) {
+  return getProgressStageIndex(status) >= 1;
+}

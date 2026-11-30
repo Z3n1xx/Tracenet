@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import Colors from '../../constants/colors';
-import { getStatusInfo, isDismissedStatus } from '../../constants/reportStatus';
+import { getStatusInfo, isVerifiedOrLater } from '../../constants/reportStatus';
 
 export default function CasesScreen() {
   const [cases, setCases] = useState([]);
@@ -15,7 +15,7 @@ export default function CasesScreen() {
       (snap) => {
         const rows = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
-          .filter((r) => !isDismissedStatus(r.status));
+          .filter((r) => isVerifiedOrLater(r.status));
         rows.sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
         setCases(rows);
       },
@@ -60,7 +60,9 @@ export default function CasesScreen() {
             </TouchableOpacity>
           );
         }}
-        ListEmptyComponent={<Text style={styles.empty}>No cases yet.</Text>}
+        ListEmptyComponent={
+          <Text style={styles.empty}>No verified cases yet. New reports appear here once a barangay official verifies them.</Text>
+        }
       />
     </View>
   );

@@ -43,12 +43,14 @@ export default function LocationPinPicker({ visible, initialCoords, fallbackCent
               mapStyle={OSM_STYLE}
               onPress={handlePress}
               onDidFinishLoadingMap={() => setMapReady(true)}
+              touchRotate={false}
             >
               <Camera
                 initialViewState={{
                   center: mapCenter,
                   zoom: initialCoords ? 15 : fallbackCenter ? 15 : 12,
                 }}
+                minZoom={9}
               />
               {mapReady && pin && (
                 <Marker lngLat={[pin.longitude, pin.latitude]}>

@@ -165,6 +165,27 @@ function ReportForm({ typeParam }) {
     ]);
   }
 
+  // Expo Router tab screens stay mounted in the background, so without this
+  // the form's local state (name, photos, pin, etc.) would still hold the
+  // last submitted report's data the next time this screen is opened.
+  function resetForm() {
+    setLastName('');
+    setFirstName('');
+    setMiddleName('');
+    setAge('');
+    setSex('Female');
+    setHeight('');
+    setBodyBuild('');
+    setHair('');
+    setDistinguishingMarks('');
+    setEventDate('');
+    setEventTime('');
+    setBarangay('');
+    setCoords(null);
+    setDescription('');
+    setPhotos([]);
+  }
+
   async function handleNext() {
     const missingLocation = !barangay || !coords;
     const missingName = !isSighting && !(firstName && lastName);
@@ -223,6 +244,7 @@ function ReportForm({ typeParam }) {
         createdAt: serverTimestamp(),
       });
 
+      resetForm();
       router.back();
       router.push(`/case-status?id=${docRef.id}`);
     } catch (e) {
