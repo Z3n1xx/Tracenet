@@ -5,7 +5,7 @@ import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import Colors from '../../constants/colors';
 import { OSM_STYLE, CEBU_CENTER } from '../../constants/mapStyle';
-import { isDismissedStatus } from '../../constants/reportStatus';
+import { isVerifiedOrLater } from '../../constants/reportStatus';
 
 // Generous bounding box covering Cebu province, to filter out bad/default
 // GPS fixes (e.g. an emulator's fake location) that would otherwise plot a
@@ -41,7 +41,7 @@ export default function MapScreen() {
           .map((d) => ({ id: d.id, ...d.data() }))
           .filter((r) =>
             typeof r.latitude === 'number' && typeof r.longitude === 'number' &&
-            isWithinCebu(r.latitude, r.longitude) && !isDismissedStatus(r.status)
+            isWithinCebu(r.latitude, r.longitude) && isVerifiedOrLater(r.status)
           );
         setReports(withCoords);
         setLoading(false);
@@ -116,8 +116,8 @@ export default function MapScreen() {
         {!loading && pins.length === 0 && (
           <View style={styles.emptyOverlay}>
             <Text style={styles.emptyText}>
-              No {filter === 'all' ? '' : filter + ' '}reports with a location yet.{'\n'}
-              Use "Use current location" when submitting a report.
+              No verified {filter === 'all' ? '' : filter + ' '}reports with a location yet.{'\n'}
+              Reports appear here once a barangay official verifies them.
             </Text>
           </View>
         )}
