@@ -84,3 +84,12 @@ export function getProgressStageIndex(status) {
 export function isVerifiedOrLater(status) {
   return getProgressStageIndex(status) >= 1;
 }
+
+// True only for 'verified' or 'forwarded' — a missing-person case that's
+// been confirmed real and is still actively being looked for, so it can
+// accept citizen sighting reports. Excludes 'submitted' (not yet vetted)
+// and 'resolved' (already found, no longer needs sightings).
+export function isOpenForSighting(status) {
+  const stage = getProgressStageIndex(status);
+  return stage === 1 || stage === 2;
+}

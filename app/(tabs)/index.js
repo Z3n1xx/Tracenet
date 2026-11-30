@@ -122,7 +122,7 @@ export default function HomeScreen() {
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.actionBtn, styles.actionBtnOutline]}
-            onPress={() => router.push('/(tabs)/report?type=sighting')}
+            onPress={() => router.push('/select-missing-case')}
             activeOpacity={0.85}
           >
             <Text style={styles.actionIcon}>🧍</Text>

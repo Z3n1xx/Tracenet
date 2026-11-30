@@ -1,14 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity,
-  StyleSheet, Image, Alert,
+  StyleSheet, Image, Alert, ActivityIndicator,
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import * as ImagePicker from 'expo-image-picker';
 import FaceDetection from '@react-native-ml-kit/face-detection';
 import * as Location from 'expo-location';
 import { router, useLocalSearchParams } from 'expo-router';
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { addDoc, collection, doc, onSnapshot, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '../../services/firebase';
 import { uploadPhoto } from '../../services/cloudinary';
 import Colors from '../../constants/colors';
@@ -23,12 +23,14 @@ import TimeField from '../../components/TimeField';
 const BODY_BUILDS = ['Slim', 'Average', 'Athletic', 'Heavy'];
 
 export default function ReportScreen() {
-  const { type: typeParam } = useLocalSearchParams();
-  return <ReportForm key={typeParam || 'missing'} typeParam={typeParam} />;
+  const { type: typeParam, missingId } = useLocalSearchParams();
+  return <ReportForm key={typeParam || 'missing'} typeParam={typeParam} missingId={missingId} />;
 }
 
-function ReportForm({ typeParam }) {
+function ReportForm({ typeParam, missingId }) {
   const isSighting = typeParam === 'sighting';
+  const [missingCase, setMissingCase] = useState(null);
+  const [missingCaseLoading, setMissingCaseLoading] = useState(isSighting && !!missingId);
   const [lastName, setLastName] = useState('');
   const [firstName, setFirstName] = useState('');
   const [middleName, setMiddleName] = useState('');
@@ -48,6 +50,19 @@ function ReportForm({ typeParam }) {
   const [locating, setLocating] = useState(false);
   const [showBarangayPicker, setShowBarangayPicker] = useState(false);
   const [showPinPicker, setShowPinPicker] = useState(false);
+
+  useEffect(() => {
+    if (!isSighting || !missingId) return;
+    const unsubscribe = onSnapshot(
+      doc(db, 'reports', missingId),
+      (snap) => {
+        setMissingCaseLoading(false);
+        setMissingCase(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+      },
+      () => setMissingCaseLoading(false)
+    );
+    return unsubscribe;
+  }, [isSighting, missingId]);
 
   async function useCurrentLocation() {
     setLocating(true);
@@ -197,6 +212,10 @@ function ReportForm({ typeParam }) {
       Alert.alert('Missing fields', `Please ${messages.join(' and ')}.`);
       return;
     }
+    if (isSighting && !missingCase) {
+      Alert.alert('No case selected', 'Please go back and select which missing person you saw.');
+      return;
+    }
     setLoading(true);
     try {
       const uploadResults = await Promise.allSettled(photos.map((p) => uploadPhoto(p.uri)));
@@ -213,23 +232,8 @@ function ReportForm({ typeParam }) {
         );
       }
 
-      const fullName = [firstName, middleName, lastName].filter(Boolean).join(' ');
       const location = `Brgy. ${barangay}, Cebu City`;
-
-      const docRef = await addDoc(collection(db, 'reports'), {
-        type: isSighting ? 'sighting' : 'missing',
-        name: fullName || 'Unidentified person',
-        lastName,
-        firstName,
-        middleName,
-        age: age ? Number(age) : null,
-        sex,
-        height: height ? Number(height) : null,
-        bodyBuild,
-        hair,
-        distinguishingMarks,
-        eventDate: eventDate || null,
-        eventTime: eventTime || null,
+      const shared = {
         barangay,
         location,
         latitude: coords.latitude,
@@ -242,7 +246,35 @@ function ReportForm({ typeParam }) {
         status: 'submitted',
         flagged: false,
         createdAt: serverTimestamp(),
-      });
+      };
+
+      const payload = isSighting
+        ? {
+            ...shared,
+            type: 'sighting',
+            missingReportId: missingCase.id,
+            name: missingCase.name,
+            eventDate: eventDate || null,
+            eventTime: eventTime || null,
+          }
+        : {
+            ...shared,
+            type: 'missing',
+            name: [firstName, middleName, lastName].filter(Boolean).join(' ') || 'Unidentified person',
+            lastName,
+            firstName,
+            middleName,
+            age: age ? Number(age) : null,
+            sex,
+            height: height ? Number(height) : null,
+            bodyBuild,
+            hair,
+            distinguishingMarks,
+            eventDate: eventDate || null,
+            eventTime: eventTime || null,
+          };
+
+      const docRef = await addDoc(collection(db, 'reports'), payload);
 
       resetForm();
       router.back();
@@ -252,6 +284,30 @@ function ReportForm({ typeParam }) {
     } finally {
       setLoading(false);
     }
+  }
+
+  if (isSighting && !missingId) {
+    return (
+      <View style={[styles.container, styles.centered]}>
+        <Text style={styles.noCaseText}>
+          Sighting reports must be linked to a verified missing-person case.
+        </Text>
+        <TouchableOpacity
+          style={styles.nextBtn}
+          onPress={() => router.replace('/select-missing-case')}
+        >
+          <Text style={styles.nextBtnText}>Select a Missing Person</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  if (isSighting && missingCaseLoading) {
+    return (
+      <View style={[styles.container, styles.centered]}>
+        <ActivityIndicator color={Colors.primary} size="large" />
+      </View>
+    );
   }
 
   return (
@@ -278,6 +334,25 @@ function ReportForm({ typeParam }) {
         extraScrollHeight={20}
         keyboardShouldPersistTaps="handled"
       >
+        {isSighting && missingCase && (
+          <View style={styles.linkedCaseCard}>
+            {missingCase.photoUrl ? (
+              <Image source={{ uri: missingCase.photoUrl }} style={styles.linkedCasePhoto} />
+            ) : (
+              <View style={[styles.linkedCasePhoto, styles.linkedCasePhotoPlaceholder]}>
+                <Text style={styles.linkedCasePhotoText}>👤</Text>
+              </View>
+            )}
+            <View style={styles.linkedCaseInfo}>
+              <Text style={styles.linkedCaseLabel}>Reporting a sighting for</Text>
+              <Text style={styles.linkedCaseName}>
+                {missingCase.name}{missingCase.age ? `, ${missingCase.age}` : ''}
+              </Text>
+              <Text style={styles.linkedCaseDetail} numberOfLines={1}>{missingCase.location}</Text>
+            </View>
+          </View>
+        )}
+
         {/* Photo Upload */}
         {photos.length === 0 ? (
           <View style={styles.photoUpload}>
@@ -347,112 +422,112 @@ function ReportForm({ typeParam }) {
           </>
         )}
 
-        {/* Name */}
-        <Text style={styles.label}>
-          Last Name{isSighting ? ' (if known)' : ''}
-        </Text>
-        <TextInput
-          style={styles.input}
-          placeholder={isSighting ? 'Leave blank if unknown' : 'Ex. Dela Cruz'}
-          placeholderTextColor={Colors.textGray}
-          value={lastName}
-          onChangeText={(v) => setLastName(sanitizeName(v))}
-        />
-
-        <Text style={styles.label}>
-          First Name{isSighting ? ' (if known)' : ''}
-        </Text>
-        <TextInput
-          style={styles.input}
-          placeholder={isSighting ? 'Leave blank if unknown' : 'Ex. Juan'}
-          placeholderTextColor={Colors.textGray}
-          value={firstName}
-          onChangeText={(v) => setFirstName(sanitizeName(v))}
-        />
-
-        <Text style={styles.label}>Middle Name (optional)</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="Ex. Santos"
-          placeholderTextColor={Colors.textGray}
-          value={middleName}
-          onChangeText={(v) => setMiddleName(sanitizeName(v))}
-        />
-
-        {/* Age + Gender */}
-        <View style={styles.rowFields}>
-          <View style={styles.rowFieldHalf}>
-            <Text style={styles.label}>Age</Text>
+        {!isSighting && (
+          <>
+            {/* Name */}
+            <Text style={styles.label}>Last Name</Text>
             <TextInput
               style={styles.input}
-              placeholder="Ex. 34"
+              placeholder="Ex. Dela Cruz"
               placeholderTextColor={Colors.textGray}
-              value={age}
-              onChangeText={(v) => setAge(sanitizeAge(v))}
+              value={lastName}
+              onChangeText={(v) => setLastName(sanitizeName(v))}
+            />
+
+            <Text style={styles.label}>First Name</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Ex. Juan"
+              placeholderTextColor={Colors.textGray}
+              value={firstName}
+              onChangeText={(v) => setFirstName(sanitizeName(v))}
+            />
+
+            <Text style={styles.label}>Middle Name (optional)</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Ex. Santos"
+              placeholderTextColor={Colors.textGray}
+              value={middleName}
+              onChangeText={(v) => setMiddleName(sanitizeName(v))}
+            />
+
+            {/* Age + Gender */}
+            <View style={styles.rowFields}>
+              <View style={styles.rowFieldHalf}>
+                <Text style={styles.label}>Age</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ex. 34"
+                  placeholderTextColor={Colors.textGray}
+                  value={age}
+                  onChangeText={(v) => setAge(sanitizeAge(v))}
+                  keyboardType="number-pad"
+                />
+              </View>
+              <View style={styles.rowFieldHalf}>
+                <Text style={styles.label}>Gender</Text>
+                <View style={styles.sexRow}>
+                  {['Male', 'Female'].map((s) => (
+                    <TouchableOpacity
+                      key={s}
+                      style={[styles.sexBtn, sex === s && styles.sexBtnActive]}
+                      onPress={() => setSex(s)}
+                    >
+                      <Text style={[styles.sexBtnText, sex === s && styles.sexBtnTextActive]}>{s}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            </View>
+
+            {/* Height */}
+            <Text style={styles.label}>Height (cm)</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Ex. 165"
+              placeholderTextColor={Colors.textGray}
+              value={height}
+              onChangeText={(v) => setHeight(sanitizeHeight(v))}
               keyboardType="number-pad"
             />
-          </View>
-          <View style={styles.rowFieldHalf}>
-            <Text style={styles.label}>Gender</Text>
-            <View style={styles.sexRow}>
-              {['Male', 'Female'].map((s) => (
+
+            {/* Body Build */}
+            <Text style={styles.label}>Body Build</Text>
+            <View style={styles.chipRow}>
+              {BODY_BUILDS.map((b) => (
                 <TouchableOpacity
-                  key={s}
-                  style={[styles.sexBtn, sex === s && styles.sexBtnActive]}
-                  onPress={() => setSex(s)}
+                  key={b}
+                  style={[styles.chip, bodyBuild === b && styles.chipActive]}
+                  onPress={() => setBodyBuild(bodyBuild === b ? '' : b)}
                 >
-                  <Text style={[styles.sexBtnText, sex === s && styles.sexBtnTextActive]}>{s}</Text>
+                  <Text style={[styles.chipText, bodyBuild === b && styles.chipTextActive]}>{b}</Text>
                 </TouchableOpacity>
               ))}
             </View>
-          </View>
-        </View>
 
-        {/* Height */}
-        <Text style={styles.label}>Height (cm){isSighting ? ' (if known)' : ''}</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="Ex. 165"
-          placeholderTextColor={Colors.textGray}
-          value={height}
-          onChangeText={(v) => setHeight(sanitizeHeight(v))}
-          keyboardType="number-pad"
-        />
+            <Text style={styles.label}>Hair (color, length, style)</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Ex. Black, short, straight"
+              placeholderTextColor={Colors.textGray}
+              value={hair}
+              onChangeText={setHair}
+            />
 
-        {/* Body Build */}
-        <Text style={styles.label}>Body Build</Text>
-        <View style={styles.chipRow}>
-          {BODY_BUILDS.map((b) => (
-            <TouchableOpacity
-              key={b}
-              style={[styles.chip, bodyBuild === b && styles.chipActive]}
-              onPress={() => setBodyBuild(bodyBuild === b ? '' : b)}
-            >
-              <Text style={[styles.chipText, bodyBuild === b && styles.chipTextActive]}>{b}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        <Text style={styles.label}>Hair (color, length, style){isSighting ? ' (if known)' : ''}</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="Ex. Black, short, straight"
-          placeholderTextColor={Colors.textGray}
-          value={hair}
-          onChangeText={setHair}
-        />
-
-        <Text style={styles.label}>Distinguishing Marks (optional)</Text>
-        <TextInput
-          style={[styles.input, styles.textarea]}
-          placeholder="Ex. Scar on left cheek, mole near right eyebrow, tattoo on forearm..."
-          placeholderTextColor={Colors.textGray}
-          value={distinguishingMarks}
-          onChangeText={setDistinguishingMarks}
-          multiline
-          numberOfLines={3}
-          textAlignVertical="top"
-        />
+            <Text style={styles.label}>Distinguishing Marks (optional)</Text>
+            <TextInput
+              style={[styles.input, styles.textarea]}
+              placeholder="Ex. Scar on left cheek, mole near right eyebrow, tattoo on forearm..."
+              placeholderTextColor={Colors.textGray}
+              value={distinguishingMarks}
+              onChangeText={setDistinguishingMarks}
+              multiline
+              numberOfLines={3}
+              textAlignVertical="top"
+            />
+          </>
+        )}
 
         {/* Date + Time */}
         <View style={styles.rowFields}>
@@ -550,6 +625,30 @@ function ReportForm({ typeParam }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
+  centered: { alignItems: 'center', justifyContent: 'center', padding: 24 },
+  noCaseText: {
+    fontSize: 14,
+    color: Colors.textGray,
+    textAlign: 'center',
+    marginBottom: 20,
+    lineHeight: 20,
+  },
+  linkedCaseCard: {
+    backgroundColor: Colors.white,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    elevation: 2,
+  },
+  linkedCasePhoto: { width: 48, height: 60, borderRadius: 8, backgroundColor: Colors.border },
+  linkedCasePhotoPlaceholder: { alignItems: 'center', justifyContent: 'center' },
+  linkedCasePhotoText: { fontSize: 20 },
+  linkedCaseInfo: { flex: 1, marginLeft: 12 },
+  linkedCaseLabel: { fontSize: 11, color: Colors.textGray, fontWeight: '600' },
+  linkedCaseName: { fontSize: 15, fontWeight: '700', color: Colors.textDark, marginTop: 2 },
+  linkedCaseDetail: { fontSize: 12, color: Colors.textGray, marginTop: 2 },
   header: {
     backgroundColor: Colors.primary,
     paddingTop: 52,
