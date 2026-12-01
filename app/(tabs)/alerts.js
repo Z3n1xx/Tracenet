@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity,
-  StyleSheet, ScrollView,
+  StyleSheet, ScrollView, Alert,
 } from 'react-native';
 import { router } from 'expo-router';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, deleteDoc, doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import Colors from '../../constants/colors';
 import { REPORT_STATUSES, getStatusInfo } from '../../constants/reportStatus';
@@ -27,7 +27,7 @@ function timeAgo(date) {
   return `${days}d ago`;
 }
 
-function AlertCard({ item, onPress }) {
+function AlertCard({ item, onPress, onDelete }) {
   return (
     <TouchableOpacity
       style={[styles.card, !item.read && styles.cardUnread]}
@@ -40,7 +40,17 @@ function AlertCard({ item, onPress }) {
           <View style={[styles.typeBadge, { backgroundColor: item.typeColor + '22' }]}>
             <Text style={[styles.typeText, { color: item.typeColor }]}>{item.type}</Text>
           </View>
-          <Text style={styles.time}>{item.time}</Text>
+          <View style={styles.cardTopRight}>
+            <Text style={styles.time}>{item.time}</Text>
+            {/* TEMP cleanup control — remove after old test reports are purged */}
+            <TouchableOpacity
+              onPress={() => onDelete(item)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={styles.deleteBtn}
+            >
+              <Text style={styles.deleteBtnText}>🗑</Text>
+            </TouchableOpacity>
+          </View>
         </View>
         <Text style={styles.title}>{item.title}</Text>
         <Text style={styles.detail}>{item.detail}</Text>
@@ -96,6 +106,28 @@ export default function AlertsScreen() {
     setReadIds(new Set(alerts.map((a) => a.id)));
   }
 
+  // TEMP cleanup control — remove after old test reports are purged
+  function handleDelete(item) {
+    Alert.alert(
+      'Delete Permanently?',
+      `This will permanently delete "${item.title}". This cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteDoc(doc(db, 'reports', item.reportId));
+            } catch (e) {
+              Alert.alert('Error', 'Could not delete this report. Please try again.');
+            }
+          },
+        },
+      ]
+    );
+  }
+
   const types = ['All', ...Object.values(REPORT_STATUSES).map((s) => s.alertType)];
   const filtered = filter === 'All' ? alerts : alerts.filter((a) => a.type === filter);
 
@@ -142,7 +174,7 @@ export default function AlertsScreen() {
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <AlertCard item={item} onPress={markRead} />}
+        renderItem={({ item }) => <AlertCard item={item} onPress={markRead} onDelete={handleDelete} />}
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={
@@ -204,6 +236,9 @@ const styles = StyleSheet.create({
   severityBar: { width: 5 },
   cardContent: { flex: 1, padding: 14 },
   cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
+  cardTopRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  deleteBtn: { padding: 2 },
+  deleteBtnText: { fontSize: 14 },
   typeBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
   typeText: { fontSize: 11, fontWeight: '700' },
   time: { fontSize: 11, color: Colors.textGray },
