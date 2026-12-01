@@ -76,6 +76,7 @@ export default function HomeScreen() {
   }, [matchesAsMissing, matchesAsSighting]);
 
   const verifiedNotifications = cases.filter((c) => c.status && c.status !== 'submitted');
+  const activeCases = cases.filter((c) => !isDismissedStatus(c.status));
 
   return (
     <View style={styles.container}>
@@ -132,10 +133,10 @@ export default function HomeScreen() {
 
         {/* My Active Cases */}
         <Text style={[styles.sectionTitle, styles.sectionTitleSpaced]}>My Active Cases</Text>
-        {cases.length === 0 && (
+        {activeCases.length === 0 && (
           <Text style={styles.emptyText}>You haven't filed any reports yet.</Text>
         )}
-        {cases.map((c) => (
+        {activeCases.map((c) => (
           <TouchableOpacity
             key={c.id}
             style={styles.caseCard}
@@ -144,9 +145,9 @@ export default function HomeScreen() {
           >
             <View style={styles.caseCardTop}>
               <Text style={styles.caseName}>{c.name}{c.age ? `, ${c.age}` : ''}</Text>
-              <View style={[styles.activeBadge, isDismissedStatus(c.status) && styles.dismissedBadge]}>
-                <Text style={[styles.activeBadgeText, isDismissedStatus(c.status) && styles.dismissedBadgeText]}>
-                  {c.status === 'resolved' ? 'Resolved' : isDismissedStatus(c.status) ? 'Dismissed' : 'Active'}
+              <View style={styles.activeBadge}>
+                <Text style={styles.activeBadgeText}>
+                  {c.status === 'resolved' ? 'Resolved' : 'Active'}
                 </Text>
               </View>
             </View>
@@ -243,8 +244,6 @@ const styles = StyleSheet.create({
   caseName: { fontSize: 15, fontWeight: '700', color: Colors.textDark },
   activeBadge: { backgroundColor: '#FEE2E2', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
   activeBadgeText: { fontSize: 10, fontWeight: '700', color: Colors.danger },
-  dismissedBadge: { backgroundColor: '#F3F4F6' },
-  dismissedBadgeText: { color: Colors.textGray },
   caseDetail: { fontSize: 12, color: Colors.textGray, marginTop: 4 },
   caseNote: { fontSize: 11, color: Colors.textGray, marginTop: 4 },
   notifCard: {
