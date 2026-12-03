@@ -17,6 +17,7 @@ import DateField from '../../components/DateField';
 import { TERMS_TEXT, PRIVACY_TEXT } from '../../constants/policies';
 import { sanitizeName, sanitizeAge } from '../../utils/sanitize';
 import { isAgeConsistentWithBirthday } from '../../utils/age';
+import { isValidPhMobile } from '../../utils/phone';
 
 const ROLE = 'Citizen / Family Member';
 
@@ -57,6 +58,10 @@ export default function RegisterScreen() {
     }
     if (!isAgeConsistentWithBirthday(age, birthday)) {
       setError("The age you entered doesn't match your birthday. Please check both.");
+      return;
+    }
+    if (!isValidPhMobile(contactNumber)) {
+      setError('Please enter a valid PH mobile number (e.g. 09XX-XXX-XXXX).');
       return;
     }
     if (password.length < 8 || !/[a-zA-Z]/.test(password) || !/[0-9]/.test(password)) {
@@ -100,11 +105,12 @@ export default function RegisterScreen() {
         address,
         email: email.trim(),
         contactNumber,
+        contactVerified: false,
         photoUrl,
         role: ROLE,
         createdAt: serverTimestamp(),
       });
-      router.replace('/(tabs)');
+      router.replace(`/(auth)/verify-phone?phone=${encodeURIComponent(contactNumber)}`);
     } catch (e) {
       setError(AUTH_ERROR_MESSAGES[e.code] || 'Registration failed. Please try again.');
     } finally {

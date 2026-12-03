@@ -15,6 +15,7 @@ import AvatarPicker from '../components/AvatarPicker';
 import DateField from '../components/DateField';
 import { sanitizeName, sanitizeAge } from '../utils/sanitize';
 import { isAgeConsistentWithBirthday } from '../utils/age';
+import { isValidPhMobile } from '../utils/phone';
 
 const PASSWORD_ERROR_MESSAGES = {
   'auth/invalid-credential': 'Current password is incorrect.',
@@ -31,6 +32,7 @@ export default function ProfileScreen() {
   const [gender, setGender] = useState('Female');
   const [address, setAddress] = useState('');
   const [contactNumber, setContactNumber] = useState('');
+  const [contactVerified, setContactVerified] = useState(false);
   const [email, setEmail] = useState('');
   const [original, setOriginal] = useState({});
   const [loading, setLoading] = useState(true);
@@ -59,6 +61,7 @@ export default function ProfileScreen() {
         setGender(data.gender || 'Female');
         setAddress(data.address || '');
         setContactNumber(data.contactNumber || '');
+        setContactVerified(!!data.contactVerified);
         setEmail(data.email || auth.currentUser.email || '');
         setOriginal({
           photoUrl: data.photoUrl || null,
@@ -89,6 +92,10 @@ export default function ProfileScreen() {
       setError("The age you entered doesn't match your birthday. Please check both.");
       return;
     }
+    if (!isValidPhMobile(contactNumber)) {
+      setError('Please enter a valid PH mobile number (e.g. 09XX-XXX-XXXX).');
+      return;
+    }
     const unchanged = photo === original.photoUrl && name === original.name
       && age === original.age && birthday === original.birthday
       && gender === original.gender && address === original.address
@@ -106,12 +113,15 @@ export default function ProfileScreen() {
       if (photo && photo !== original.photoUrl) {
         photoUrl = await uploadPhoto(photo);
       }
+      const numberChanged = contactNumber !== original.contactNumber;
       await updateDoc(doc(db, 'users', uid), {
         name, age: Number(age), birthday, gender, address, contactNumber, photoUrl,
+        ...(numberChanged ? { contactVerified: false } : {}),
       });
       await updateProfile(auth.currentUser, { displayName: name, photoURL: photoUrl || undefined });
       setPhoto(photoUrl);
       setOriginal({ photoUrl, name, age, birthday, gender, address, contactNumber });
+      if (numberChanged) setContactVerified(false);
       setSaved(true);
     } catch {
       setError('Failed to save changes. Please try again.');
@@ -249,7 +259,18 @@ export default function ProfileScreen() {
           onChangeText={(v) => { setAddress(v); setSaved(false); }}
         />
 
-        <Text style={styles.label}>Contact Number</Text>
+        <View style={styles.labelRow}>
+          <Text style={styles.label}>Contact Number</Text>
+          {contactVerified ? (
+            <Text style={styles.verifiedBadge}>Verified ✓</Text>
+          ) : (
+            <TouchableOpacity
+              onPress={() => router.push(`/(auth)/verify-phone?phone=${encodeURIComponent(original.contactNumber)}`)}
+            >
+              <Text style={styles.verifyLink}>Not verified — Verify now</Text>
+            </TouchableOpacity>
+          )}
+        </View>
         <TextInput
           style={styles.input}
           placeholder="Ex. 09XX-XXX-XXXX"
@@ -339,6 +360,11 @@ const styles = StyleSheet.create({
   backText: { fontSize: 18, fontWeight: '800', color: Colors.white },
   scroll: { padding: 28, paddingBottom: 200 },
   label: { fontSize: 13, fontWeight: '600', color: Colors.textDark, marginBottom: 6 },
+  labelRow: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6,
+  },
+  verifiedBadge: { fontSize: 12, fontWeight: '700', color: Colors.success },
+  verifyLink: { fontSize: 12, fontWeight: '700', color: Colors.danger },
   input: {
     borderWidth: 1,
     borderColor: Colors.border,

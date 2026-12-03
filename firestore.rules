@@ -2,8 +2,15 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Any signed-in user can read/write while the app is in prototype stage.
-    // Tighten with role-based checks (users/{uid}.role) before real deployment.
+    // OTP codes are sensitive even in prototype stage: only the owning user
+    // may read or write their own pending verification.
+    match /otpVerifications/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Any signed-in user can read/write everything else while the app is in
+    // prototype stage. Tighten with role-based checks (users/{uid}.role)
+    // before real deployment.
     match /{document=**} {
       allow read, write: if request.auth != null;
     }
