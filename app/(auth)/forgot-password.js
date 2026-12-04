@@ -105,6 +105,13 @@ export default function ForgotPasswordScreen() {
             >
               <Text style={styles.buttonText}>{loading ? 'Sending...' : 'Send Reset Link'}</Text>
             </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.secondaryBtn}
+              onPress={() => router.push('/(auth)/forgot-password-phone')}
+            >
+              <Text style={styles.secondaryBtnText}>Can't access this email? Reset via phone instead</Text>
+            </TouchableOpacity>
           </>
         )}
       </KeyboardAwareScrollView>

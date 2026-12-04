@@ -40,6 +40,8 @@ export default function ProfileScreen() {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
 
+  const [numberChangePassword, setNumberChangePassword] = useState('');
+
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
@@ -96,6 +98,11 @@ export default function ProfileScreen() {
       setError('Please enter a valid PH mobile number (e.g. 09XX-XXX-XXXX).');
       return;
     }
+    const numberChanged = contactNumber !== original.contactNumber;
+    if (numberChanged && !numberChangePassword) {
+      setError('Please enter your password to confirm the number change.');
+      return;
+    }
     const unchanged = photo === original.photoUrl && name === original.name
       && age === original.age && birthday === original.birthday
       && gender === original.gender && address === original.address
@@ -108,12 +115,21 @@ export default function ProfileScreen() {
     setError('');
     setSaved(false);
     try {
+      if (numberChanged) {
+        const credential = EmailAuthProvider.credential(auth.currentUser.email, numberChangePassword);
+        try {
+          await reauthenticateWithCredential(auth.currentUser, credential);
+        } catch {
+          setError('Incorrect password. Your number was not changed.');
+          setSaving(false);
+          return;
+        }
+      }
       const uid = auth.currentUser.uid;
       let photoUrl = original.photoUrl || null;
       if (photo && photo !== original.photoUrl) {
         photoUrl = await uploadPhoto(photo);
       }
-      const numberChanged = contactNumber !== original.contactNumber;
       await updateDoc(doc(db, 'users', uid), {
         name, age: Number(age), birthday, gender, address, contactNumber, photoUrl,
         ...(numberChanged ? { contactVerified: false } : {}),
@@ -121,7 +137,10 @@ export default function ProfileScreen() {
       await updateProfile(auth.currentUser, { displayName: name, photoURL: photoUrl || undefined });
       setPhoto(photoUrl);
       setOriginal({ photoUrl, name, age, birthday, gender, address, contactNumber });
-      if (numberChanged) setContactVerified(false);
+      if (numberChanged) {
+        setContactVerified(false);
+        setNumberChangePassword('');
+      }
       setSaved(true);
     } catch {
       setError('Failed to save changes. Please try again.');
@@ -279,6 +298,19 @@ export default function ProfileScreen() {
           onChangeText={(v) => { setContactNumber(v); setSaved(false); }}
           keyboardType="phone-pad"
         />
+
+        {contactNumber !== original.contactNumber && (
+          <>
+            <Text style={styles.label}>Confirm Password</Text>
+            <PasswordInput
+              style={styles.input}
+              placeholder="Enter your password to change your number"
+              placeholderTextColor={Colors.textGray}
+              value={numberChangePassword}
+              onChangeText={(v) => { setNumberChangePassword(v); setSaved(false); }}
+            />
+          </>
+        )}
 
         <Text style={styles.label}>Email Address</Text>
         <View style={[styles.input, styles.inputDisabled]}>

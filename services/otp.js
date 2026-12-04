@@ -78,3 +78,32 @@ export async function verifyOtpCode(uid, inputCode) {
   await updateDoc(ref, { verified: true });
   await updateDoc(doc(db, 'users', uid), { contactVerified: true });
 }
+
+// Asks the relay to text the account's verified phone number a real Firebase
+// password-reset link (the same kind normally emailed) — for users who can't
+// access their email but still have their verified phone. Completing the
+// reset reuses the existing /(auth)/reset-code screen, unchanged.
+export async function requestPasswordResetBySms(email) {
+  if (!RELAY_BASE_URL || !RELAY_API_KEY) {
+    throw new Error('SMS password reset isn\'t configured yet. See constants/otpConfig.js.');
+  }
+
+  let response;
+  try {
+    response = await fetch(`${RELAY_BASE_URL}/reset-password-link`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-relay-key': RELAY_API_KEY,
+      },
+      body: JSON.stringify({ email: email.trim() }),
+    });
+  } catch {
+    throw new Error('Could not reach the SMS relay. Check your connection and try again.');
+  }
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.message || 'Could not send the reset link. Please try again.');
+  }
+}
