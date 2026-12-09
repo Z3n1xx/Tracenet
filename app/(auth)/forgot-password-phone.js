@@ -25,7 +25,7 @@ export default function ForgotPasswordPhoneScreen() {
       await requestPasswordResetBySms(email);
       setSent(true);
     } catch (e) {
-      setError(e.message || 'Could not send the reset link.');
+      setError(e.message || 'Could not send the reset code.');
     } finally {
       setLoading(false);
     }
@@ -38,7 +38,7 @@ export default function ForgotPasswordPhoneScreen() {
           <Text style={styles.backText}>‹</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Reset via Phone</Text>
-        <Text style={styles.headerSub}>We'll text you a reset link</Text>
+        <Text style={styles.headerSub}>We'll text you a reset code</Text>
       </View>
 
       <KeyboardAwareScrollView
@@ -54,12 +54,12 @@ export default function ForgotPasswordPhoneScreen() {
             </View>
             <Text style={styles.successTitle}>Check your phone</Text>
             <Text style={styles.successText}>
-              A password reset link was sent by SMS to the verified number on your account.{'\n'}
-              Open the text, long-press the link and choose "Copy Link" (don't tap it), then come back here and tap "Enter Code" to paste it and finish resetting your password.
+              A 6-digit password reset code was sent by SMS to the verified number on your account.{'\n'}
+              Enter it below along with your new password.
             </Text>
             <TouchableOpacity
               style={styles.button}
-              onPress={() => router.push('/(auth)/reset-code')}
+              onPress={() => router.push(`/(auth)/reset-code-sms?email=${encodeURIComponent(email.trim())}`)}
             >
               <Text style={styles.buttonText}>Enter Code</Text>
             </TouchableOpacity>
@@ -73,7 +73,7 @@ export default function ForgotPasswordPhoneScreen() {
         ) : (
           <>
             <Text style={styles.intro}>
-              Enter your account's email address. If it has a verified phone number on file, we'll text a reset link to it instead of emailing it.
+              Enter your account's email address. If it has a verified phone number on file, we'll text a 6-digit reset code to it instead of emailing a link.
             </Text>
 
             {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -94,7 +94,7 @@ export default function ForgotPasswordPhoneScreen() {
               onPress={handleSend}
               disabled={loading}
             >
-              <Text style={styles.buttonText}>{loading ? 'Sending...' : 'Send Reset Link via SMS'}</Text>
+              <Text style={styles.buttonText}>{loading ? 'Sending...' : 'Send Reset Code via SMS'}</Text>
             </TouchableOpacity>
           </>
         )}

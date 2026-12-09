@@ -29,6 +29,13 @@ const PHONE_RE = /^\+639\d{9}$/;
 const CODE_RE = /^\d{6}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+const RESET_CODE_TTL_MS = 5 * 60 * 1000;
+const RESET_CODE_MAX_ATTEMPTS = 5;
+
+function generateCode() {
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
 // Mirrors utils/phone.js's toE164Ph on the app side — kept separate since
 // this server deploys standalone from its own server/ directory.
 function toE164Ph(input) {
@@ -106,14 +113,16 @@ app.post('/send-otp', async (req, res) => {
   }
 });
 
-// Lets a user reset their password by SMS instead of email: looks up their
-// account, requires a verified phone number already on file (never sends a
-// reset link to a number that was never confirmed to belong to them), has
-// Firebase generate its own official reset link, then texts that link
-// instead of emailing it. The relay never sees or sets the new password
-// itself — confirmPasswordReset (in the app's existing reset-code screen)
-// still does that, same as the email flow.
-app.post('/reset-password-link', async (req, res) => {
+// Lets a user reset their password by SMS instead of email. Unlike the email
+// flow (which texts Firebase's own reset link), this texts a short 6-digit
+// code instead — a link this long needs multiple concatenated SMS segments
+// and PH carriers' anti-smishing filters often silently drop texts
+// containing URLs outright, whereas a plain short code (same format as the
+// signup OTP) reliably gets through. The code is single-use, stored
+// server-side via the Admin SDK (never visible to Firestore security rules,
+// since the user isn't signed in yet at this point), and /confirm-password-
+// reset-code sets the new password directly once it's verified.
+app.post('/request-password-reset-code', async (req, res) => {
   if (req.get('x-relay-key') !== RELAY_API_KEY) {
     return res.status(401).json({ message: 'Unauthorized.' });
   }
@@ -122,7 +131,7 @@ app.post('/reset-password-link', async (req, res) => {
   if (!EMAIL_RE.test(email || '')) {
     return res.status(400).json({ message: 'Invalid email address.' });
   }
-  if (isRateLimited(`reset:${email.toLowerCase()}`)) {
+  if (isRateLimited(`resetcode:${email.toLowerCase()}`)) {
     return res.status(429).json({ message: 'Too many reset requests for this account. Try again later.' });
   }
 
@@ -136,15 +145,71 @@ app.post('/reset-password-link', async (req, res) => {
       return res.status(400).json({ message: 'No verified phone number on file for this account.' });
     }
 
-    const link = await auth.generatePasswordResetLink(email);
-    await sendSms(phone, `TraceNet password reset: ${link} (ignore this if you didn't request it)`);
+    const code = generateCode();
+    await db.collection('passwordResetCodes').doc(userRecord.uid).set({
+      code,
+      expiresAt: Date.now() + RESET_CODE_TTL_MS,
+      attempts: 0,
+      createdAt: new Date(),
+    });
+    await sendSms(phone, `Your TraceNet password reset code is ${code}. It expires in 5 minutes.`);
     return res.json({ ok: true });
   } catch (e) {
     if (e.code === 'auth/user-not-found') {
       return res.status(404).json({ message: 'No account found with that email.' });
     }
-    console.error('reset-password-link error:', e);
-    return res.status(502).json({ message: 'Could not send the reset link. Please try again.' });
+    console.error('request-password-reset-code error:', e);
+    return res.status(502).json({ message: 'Could not send the reset code. Please try again.' });
+  }
+});
+
+app.post('/confirm-password-reset-code', async (req, res) => {
+  if (req.get('x-relay-key') !== RELAY_API_KEY) {
+    return res.status(401).json({ message: 'Unauthorized.' });
+  }
+
+  const { email, code, newPassword } = req.body || {};
+  if (!EMAIL_RE.test(email || '')) {
+    return res.status(400).json({ message: 'Invalid email address.' });
+  }
+  if (!CODE_RE.test(code || '')) {
+    return res.status(400).json({ message: 'Invalid code.' });
+  }
+  if (typeof newPassword !== 'string' || newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+    return res.status(400).json({ message: 'Password must be at least 8 characters and include a letter and a number.' });
+  }
+  if (isRateLimited(`resetconfirm:${email.toLowerCase()}`)) {
+    return res.status(429).json({ message: 'Too many attempts. Please request a new code.' });
+  }
+
+  try {
+    const userRecord = await auth.getUserByEmail(email);
+    const codeRef = db.collection('passwordResetCodes').doc(userRecord.uid);
+    const codeSnap = await codeRef.get();
+    if (!codeSnap.exists) {
+      return res.status(400).json({ message: 'No reset code found. Please request a new one.' });
+    }
+    const codeData = codeSnap.data();
+    if (Date.now() > codeData.expiresAt) {
+      return res.status(400).json({ message: 'This code has expired. Please request a new one.' });
+    }
+    if (codeData.attempts >= RESET_CODE_MAX_ATTEMPTS) {
+      return res.status(400).json({ message: 'Too many incorrect attempts. Please request a new code.' });
+    }
+    if (code !== codeData.code) {
+      await codeRef.update({ attempts: codeData.attempts + 1 });
+      return res.status(400).json({ message: 'Incorrect code. Please try again.' });
+    }
+
+    await auth.updateUser(userRecord.uid, { password: newPassword });
+    await codeRef.delete();
+    return res.json({ ok: true });
+  } catch (e) {
+    if (e.code === 'auth/user-not-found') {
+      return res.status(404).json({ message: 'No account found with that email.' });
+    }
+    console.error('confirm-password-reset-code error:', e);
+    return res.status(502).json({ message: 'Could not reset your password. Please try again.' });
   }
 });
 
