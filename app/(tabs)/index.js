@@ -2,14 +2,53 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { auth, db } from '../../services/firebase';
 import { notifyStatusChange, registerPushToken } from '../../services/notifications';
 import Colors from '../../constants/colors';
 import { isDismissedStatus } from '../../constants/reportStatus';
 
+// A notification is really just "report X currently has status Y" — there's
+// no separate notifications collection, so "dismissing" one is tracked
+// locally per-device as a set of "reportId:status" keys. If the status later
+// changes again, that's a new key, so the notification naturally reappears.
+function notifKey(c) {
+  return `${c.id}:${c.status}`;
+}
+
 export default function HomeScreen() {
   const [cases, setCases] = useState([]);
+  const [dismissedKeys, setDismissedKeys] = useState(new Set());
   const previousStatuses = useRef(null);
+  const uid = auth.currentUser?.uid;
+
+  useEffect(() => {
+    if (!uid) return;
+    AsyncStorage.getItem(`dismissedNotifications:${uid}`).then((raw) => {
+      if (raw) {
+        try {
+          setDismissedKeys(new Set(JSON.parse(raw)));
+        } catch {}
+      }
+    });
+  }, [uid]);
+
+  function persistDismissed(nextSet) {
+    setDismissedKeys(nextSet);
+    if (uid) AsyncStorage.setItem(`dismissedNotifications:${uid}`, JSON.stringify(Array.from(nextSet)));
+  }
+
+  function handleDismissOne(c) {
+    const next = new Set(dismissedKeys);
+    next.add(notifKey(c));
+    persistDismissed(next);
+  }
+
+  function handleClearAll() {
+    const next = new Set(dismissedKeys);
+    visibleNotifications.forEach((c) => next.add(notifKey(c)));
+    persistDismissed(next);
+  }
 
   useEffect(() => {
     registerPushToken();
@@ -76,6 +115,7 @@ export default function HomeScreen() {
   }, [matchesAsMissing, matchesAsSighting]);
 
   const verifiedNotifications = cases.filter((c) => c.status && c.status !== 'submitted');
+  const visibleNotifications = verifiedNotifications.filter((c) => !dismissedKeys.has(notifKey(c)));
   const activeCases = cases.filter((c) => !isDismissedStatus(c.status));
 
   return (
@@ -157,17 +197,29 @@ export default function HomeScreen() {
         ))}
 
         {/* Notifications */}
-        <Text style={[styles.sectionTitle, styles.sectionTitleSpaced]}>Notifications</Text>
-        {verifiedNotifications.length === 0 && (
+        <View style={[styles.notifHeaderRow, styles.sectionTitleSpaced]}>
+          <Text style={styles.sectionTitle}>Notifications</Text>
+          {visibleNotifications.length > 0 && (
+            <TouchableOpacity onPress={handleClearAll}>
+              <Text style={styles.clearAllText}>Clear All</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+        {visibleNotifications.length === 0 && (
           <Text style={styles.emptyText}>No notifications yet.</Text>
         )}
-        {verifiedNotifications.map((c) => (
+        {visibleNotifications.map((c) => (
           <View key={c.id} style={styles.notifCard}>
-            <Text style={styles.notifCheck}>☐</Text>
             <View style={styles.notifContent}>
               <Text style={styles.notifText}>Your report for {c.name} has been {c.status}</Text>
               <Text style={styles.notifTime}>{c.location}</Text>
             </View>
+            <TouchableOpacity
+              onPress={() => handleDismissOne(c)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Text style={styles.notifDismiss}>✕</Text>
+            </TouchableOpacity>
           </View>
         ))}
       </ScrollView>
@@ -246,6 +298,8 @@ const styles = StyleSheet.create({
   activeBadgeText: { fontSize: 10, fontWeight: '700', color: Colors.danger },
   caseDetail: { fontSize: 12, color: Colors.textGray, marginTop: 4 },
   caseNote: { fontSize: 11, color: Colors.textGray, marginTop: 4 },
+  notifHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  clearAllText: { fontSize: 12, fontWeight: '700', color: Colors.primary },
   notifCard: {
     backgroundColor: Colors.white,
     borderRadius: 12,
@@ -256,8 +310,8 @@ const styles = StyleSheet.create({
     gap: 10,
     elevation: 1,
   },
-  notifCheck: { fontSize: 14, color: Colors.primary },
   notifContent: { flex: 1 },
   notifText: { fontSize: 13, color: Colors.textDark, fontWeight: '500' },
   notifTime: { fontSize: 11, color: Colors.textGray, marginTop: 3 },
+  notifDismiss: { fontSize: 15, color: Colors.textGray, fontWeight: '700', paddingHorizontal: 2 },
 });

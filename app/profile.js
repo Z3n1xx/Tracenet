@@ -318,6 +318,9 @@ export default function ProfileScreen() {
         </View>
         <Text style={styles.hint}>Email can't be changed here.</Text>
 
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {saved ? <Text style={styles.saved}>Profile updated.</Text> : null}
+
         <TouchableOpacity
           style={[styles.button, saving && styles.buttonDisabled]}
           onPress={handleSave}

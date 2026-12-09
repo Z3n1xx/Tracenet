@@ -18,6 +18,14 @@ function isWithinCebu(lat, lng) {
   );
 }
 
+// Missing reports store a `firstName` field directly; sighting reports only
+// copy the linked missing case's full `name`, so fall back to its first word.
+function getFirstName(pin) {
+  if (pin.firstName) return pin.firstName;
+  const trimmed = (pin.name || '').trim();
+  return trimmed ? trimmed.split(/\s+/)[0] : 'Unknown';
+}
+
 export default function MapScreen() {
   const [filter, setFilter] = useState('all');
   const [selectedPin, setSelectedPin] = useState(null);
@@ -95,13 +103,18 @@ export default function MapScreen() {
               lngLat={[pin.longitude, pin.latitude]}
               onPress={() => setSelectedPin(pin)}
             >
-              <View
-                style={[
-                  styles.pin,
-                  { backgroundColor: pin.type === 'missing' ? Colors.danger : Colors.warning },
-                ]}
-              >
-                <Text style={styles.pinText}>{pin.type === 'missing' ? '!' : '?'}</Text>
+              <View style={styles.markerWrap}>
+                <View
+                  style={[
+                    styles.pin,
+                    { backgroundColor: pin.type === 'missing' ? Colors.danger : Colors.warning },
+                  ]}
+                >
+                  <Text style={styles.pinText}>{pin.type === 'missing' ? '!' : '?'}</Text>
+                </View>
+                <View style={styles.pinLabel}>
+                  <Text style={styles.pinLabelText} numberOfLines={1}>{getFirstName(pin)}</Text>
+                </View>
               </View>
             </Marker>
           ))}
@@ -198,6 +211,7 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   emptyText: { fontSize: 13, color: Colors.textGray, textAlign: 'center', lineHeight: 19 },
+  markerWrap: { alignItems: 'center' },
   pin: {
     width: 28,
     height: 28,
@@ -209,6 +223,16 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   pinText: { color: Colors.white, fontSize: 14, fontWeight: '800' },
+  pinLabel: {
+    marginTop: 3,
+    maxWidth: 96,
+    backgroundColor: Colors.white,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 8,
+    elevation: 2,
+  },
+  pinLabelText: { fontSize: 10, fontWeight: '700', color: Colors.textDark },
   calloutCard: {
     position: 'absolute',
     top: 12,
